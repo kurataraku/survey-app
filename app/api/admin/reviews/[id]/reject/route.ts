@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAdmin } from '@/lib/auth/admin';
 import { sendRejectedEmail } from '@/lib/email/sender';
+import { revalidateRegionalReviews } from '@/lib/schools/revalidateRegionalReviews';
 
 function getSupabase() {
   return createClient(
@@ -41,6 +42,8 @@ export async function POST(
   if (error || !review) {
     return NextResponse.json({ error: '却下処理に失敗しました' }, { status: 500 });
   }
+
+  revalidateRegionalReviews(id);
 
   if (review.email) {
     // アクティブなキャンペーンがあるか確認（メール文面切り替え用）

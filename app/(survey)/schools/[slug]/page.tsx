@@ -24,6 +24,8 @@ import { normalizeSchoolMetaDescription } from '@/lib/schools/normalizeSchoolMet
 import { normalizeSchoolMetaTitle } from '@/lib/schools/normalizeSchoolMetaTitle';
 import { isThinSchoolPage } from '@/lib/seo/thin-school-page';
 import { resolveLegacySchoolSlug } from '@/lib/schools/resolveLegacySchoolSlug';
+import RegionalComparisonLinks from '@/components/RegionalComparisonLinks';
+import { buildSchoolRegionLinks } from '@/lib/regions/regional-links';
 
 // ISR: 60秒ごとに再検証（LCP改善のためキャッシュを活用）
 export const revalidate = 60;
@@ -233,6 +235,12 @@ export default async function SchoolDetailPage({ params }: PageProps) {
             <SchoolFeaturedReviewsServer latestReviews={school.latest_reviews} />
           )}
         </SchoolDetailClient>
+
+        <RegionalComparisonLinks
+          links={buildSchoolRegionLinks(school.campus_locations)}
+          heading="キャンパスのある地域で、ほかの学校も比較する"
+          description="登録されているキャンパスの所在地から、同じ地域で通える学校や口コミを探せます。"
+        />
 
         <SchoolRelatedArticlesServer schoolId={school.id} />
       </div>

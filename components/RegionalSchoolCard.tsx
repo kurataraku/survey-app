@@ -4,7 +4,7 @@ import NationalAverageDiff from '@/components/NationalAverageDiff';
 import SchoolHighlightList from '@/components/SchoolHighlightList';
 import { appPath } from '@/lib/base-path';
 import { getReviewReasonGroup, type ReviewReasonGroupKey } from '@/lib/reviews/reason-groups';
-import type { RegionalReviewExcerpt } from '@/lib/schools/regionalReviewExcerpts';
+import { describeRegionalReview, type RegionalReviewExcerpt } from '@/lib/schools/regionalReviewExcerpts';
 import {
   formatRegionalLocation,
   regionalSchoolDataAttributes,
@@ -85,19 +85,9 @@ export default function RegionalSchoolCard({
 }) {
   const NameHeading = nameHeadingLevel;
   const { excerpt } = school;
-  const campusArea = excerpt.campusArea;
-  const campusTag = !campusArea
-    ? null
-    : municipality && excerpt.isCityCampus
-      ? campusArea.ward
-        ? `${campusArea.ward}のキャンパス`
-        : null
-      : `${campusArea.city}のキャンパス`;
   const situationTags = [
-    campusTag,
-    excerpt.respondentRole,
+    ...describeRegionalReview(excerpt).slice(1),
     shortEnrollment(excerpt.enrollmentType),
-    excerpt.attendance,
     ...(excerpt.reasonGroupKeys ?? [])
       .map((key) => getReviewReasonGroup(key)?.shortLabel ?? null)
       .filter((label): label is string => Boolean(label)),
@@ -175,11 +165,9 @@ export default function RegionalSchoolCard({
             </dl>
           </div>
 
-          <div className="mt-6 border-t border-slate-100 pt-5 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+          <div className="mt-6 border-t border-slate-100 pt-5 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0" data-regional-school-review={excerpt.id}>
             <p className="text-xs font-bold tracking-wide text-amber-800">
-              {excerpt.isCityCampus && municipality
-                ? `${municipality}のキャンパスに通った人の声（${school.cityReviewCount}件）`
-                : `${prefecture}内のキャンパスに通った人の声（${school.regionalReviewCount}件）`}
+              {describeRegionalReview(excerpt)[0]}
             </p>
             {excerpt.good && (
               <blockquote className="relative mt-3 rounded-r-xl border-l-4 border-amber-300 bg-amber-50/70 py-4 pl-5 pr-4">

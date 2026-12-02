@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAdmin } from '@/lib/auth/admin';
 import { getCommentMinLength } from '@/lib/schema';
+import { revalidateRegionalReviews } from '@/lib/schools/revalidateRegionalReviews';
 
 export async function PUT(
   request: NextRequest,
@@ -140,6 +141,7 @@ export async function PUT(
       );
     }
 
+    revalidateRegionalReviews(id);
     return NextResponse.json({
       success: true,
       review,
@@ -207,6 +209,7 @@ export async function DELETE(
       );
     }
 
+    revalidateRegionalReviews(id);
     return NextResponse.json({
       success: true,
       message: '口コミを削除しました',

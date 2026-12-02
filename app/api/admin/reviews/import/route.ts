@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { revalidateRegionalReviews } from '@/lib/schools/revalidateRegionalReviews';
 import { requireAdmin } from '@/lib/auth/admin';
 import { surveyImportSchema, type SurveyImportFormData } from '@/lib/schema';
 import { normalizeAnswers } from '@/lib/normalizeAnswers';
@@ -95,6 +96,9 @@ export async function POST(request: NextRequest) {
       enrollment_year: data.enrollment_year,
       attendance_frequency: data.attendance_frequency,
       campus_prefecture: data.campus_prefecture,
+      campus_city: typeof data.campus_city === 'string' && data.campus_city.trim()
+        ? data.campus_city.trim().slice(0, 40)
+        : undefined,
       teaching_style: data.teaching_style,
       student_atmosphere: data.student_atmosphere,
       atmosphere_other: data.atmosphere_other,
@@ -153,6 +157,7 @@ export async function POST(request: NextRequest) {
     const batch = toInsert.slice(offset, offset + BATCH_SIZE);
     const { error } = await supabase.from('survey_responses').insert(batch);
     if (error) {
+      if (insertSuccess > 0) revalidateRegionalReviews();
       return NextResponse.json(
         {
           error: 'データの保存に失敗しました',
@@ -167,6 +172,7 @@ export async function POST(request: NextRequest) {
     insertSuccess += batch.length;
   }
 
+  if (insertSuccess > 0) revalidateRegionalReviews();
   return NextResponse.json({
     success: insertSuccess,
     failed: allErrors.length,

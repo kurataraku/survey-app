@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { getExportCsvFormatGuideRowLine } from '@/lib/csv-import';
+import { EXPORT_CSV_HEADERS, getExportCsvFormatGuideRowLine } from '@/lib/csv-import';
 import { fetchAllRows } from '@/lib/supabase/fetchAllRows';
 
 export async function GET(request: NextRequest) {
@@ -50,42 +50,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // CSVヘッダーを定義（設問番号順）
-    const headers = [
-      'ID',
-      '送信日時',
-      // Step1: 基本情報（Q1〜Q8）
-      'どの通信制高校についての口コミですか？（学校名）',
-      'あなたの立場',
-      '状況',
-      '卒業後の進路',
-      '卒業後の進路（その他）',
-      '通信制を選んだ理由',
-      '在籍していたコース',
-      '入学タイミング',
-      '入学年',
-      // Step2: 学習/環境（Q9〜Q12.1）
-      '主な通学頻度',
-      '主に通っていたキャンパス都道府県',
-      '授業スタイル',
-      '生徒の雰囲気',
-      'その他（生徒の雰囲気）',
-      // Step3: 評価（Q13〜Q22）
-      '学びの柔軟さ（評価）',
-      '先生・職員の対応（評価）',
-      '心や体調の波・不安などに対するサポート（評価）',
-      '在校生の雰囲気が自分に合っていたか（評価）',
-      '単位取得のしやすさ（評価）',
-      '独自授業・コースの充実度（評価）',
-      '進路サポート（評価）',
-      '行事やキャンパスライフの過ごしやすさ（評価）',
-      '学費の納得感（評価）',
-      '総合満足度',
-      // Q23〜Q25
-      '良かった点（自由記述）',
-      '改善してほしい点/合わない点（自由記述）',
-      'メールアドレス',
-    ];
+    // インポートテンプレートと列定義を共有する（列順を変えるとインポート互換が壊れる）
+    const headers = [...EXPORT_CSV_HEADERS];
 
     // CSV行を生成（2行目は各列の入力形式ガイド。管理画面の一括インポート時は自動スキップ）
     const csvRows = [headers.join(','), getExportCsvFormatGuideRowLine()];
@@ -149,6 +115,7 @@ export async function GET(request: NextRequest) {
         escapeCsvValue(row.good_comment),
         escapeCsvValue(row.bad_comment),
         escapeCsvValue(row.email || ''),
+        escapeCsvValue(answers.campus_city || ''),
       ];
 
       csvRows.push(csvRow.join(','));

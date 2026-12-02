@@ -38,7 +38,19 @@ export const EXPORT_CSV_HEADERS = [
   '良かった点（自由記述）',
   '改善してほしい点/合わない点（自由記述）',
   'メールアドレス',
+  '主に通っていたキャンパス市区町村（任意）',
 ] as const;
+
+/** 任意列。旧29列CSVとの互換のため末尾に置き、列数チェックの対象外にする */
+export const CAMPUS_CITY_CSV_HEADER = '主に通っていたキャンパス市区町村（任意）';
+const CAMPUS_CITY_HEADER_ALIASES = [
+  CAMPUS_CITY_CSV_HEADER,
+  '主に通っていたキャンパス市区町村',
+  '主に通っていたキャンパスの市区町村',
+  'キャンパス市区町村',
+];
+const REQUIRED_CSV_COLUMN_COUNT = EXPORT_CSV_HEADERS.indexOf(CAMPUS_CITY_CSV_HEADER);
+const CAMPUS_CITY_EMPTY_VALUES = new Set(['通学なし', 'なし', '無し', 'オンライン', '-', 'ー', '―']);
 
 /** 先頭セルがこの文字列で始まる行は「入力形式の説明」行としてインポート時に無視する */
 export const CSV_IMPORT_SKIPPABLE_GUIDE_ROW_PREFIX = '#入力形式';
@@ -84,6 +96,7 @@ export function buildExportCsvFormatGuideCells(): string[] {
     '必須。総合満足度により最低文字数が変動（例:4〜5点なら100字以上／1〜2点なら30字以上など）',
     '必須。総合満足度により最低文字数が変動（上記と逆のパターンあり）',
     '必須。有効なメール形式（全角＠は半角に自動置換されます）',
+    '任意。キャンパス所在地の市区町村（例:名古屋市、町田市）。40文字以内。空欄・「通学なし」は未回答として扱います',
   ];
 }
 
@@ -109,6 +122,7 @@ export const SURVEY_CSV_IMPORT_HELP_BULLETS: string[] = [
   '状況が「卒業した」のときのみ「卒業後の進路」が必須です。進路が「その他」のときは「卒業後の進路（その他）」も必須です。',
   '「生徒の雰囲気」に「その他」を含める場合、「その他（生徒の雰囲気）」列が必須です。',
   '総合満足度の点数に応じて、「良かった点」「改善してほしい点」の最低文字数が変わります（バリデーションエラーに表示されます）。',
+  `最終列「${CAMPUS_CITY_CSV_HEADER}」は任意です。列ごと省略した旧形式（メールアドレスまでの29列）のCSVもそのまま取り込めます。この列はヘッダー名が一致する場合のみ読み込みます。`,
 ];
 
 /** バリデーションの path（フィールド名）→ 表示用の列名 */
@@ -140,6 +154,7 @@ export const VALIDATION_FIELD_LABELS: Record<string, string> = {
   good_comment: '良かった点（自由記述）',
   bad_comment: '改善してほしい点/合わない点（自由記述）',
   email: 'メールアドレス',
+  campus_city: CAMPUS_CITY_CSV_HEADER,
 };
 
 /** フィールド名 → CSVの列番号（1始まり。ID=1, 送信日時=2, 学校名=3...） */
@@ -171,6 +186,7 @@ export const VALIDATION_FIELD_COLUMN: Record<string, number> = {
   good_comment: 27,
   bad_comment: 28,
   email: 29,
+  campus_city: 30,
 };
 
 /** 1行分のインポート用データ（API送信前の形状。school_id は API で解決） */
@@ -202,6 +218,7 @@ export interface SurveyImportRow {
   good_comment: string;
   bad_comment: string;
   email: string;
+  campus_city?: string;
 }
 
 export interface ParseCsvResult {
@@ -284,6 +301,13 @@ function normalizeRating1to6(value: string): string {
   return t;
 }
 
+/** 市区町村用：未回答扱いの表記（通学なし等）は undefined にする */
+function normalizeCampusCity(value: string): string | undefined {
+  const t = value?.trim().replace(/\u3000/g, ' ').trim() ?? '';
+  if (!t || CAMPUS_CITY_EMPTY_VALUES.has(t)) return undefined;
+  return t;
+}
+
 /**
  * CSV 1行をインポート用オブジェクトに変換
  */
@@ -341,6 +365,13 @@ function csvRowToImportRow(
     bad_comment: get(H[27], 27),
     email: normalizeEmailForImport(get(H[28], 28)),
   };
+
+  // 末尾に独自列（フラグ等）を足したCSVを誤読しないよう、列位置では読まずヘッダー名一致のみ
+  const campusCityIdx = headers.findIndex((h) => CAMPUS_CITY_HEADER_ALIASES.includes(h));
+  if (campusCityIdx >= 0 && campusCityIdx < values.length) {
+    const campusCity = normalizeCampusCity(String(values[campusCityIdx] ?? ''));
+    if (campusCity) data.campus_city = campusCity;
+  }
 
   return { data };
 }
@@ -408,7 +439,7 @@ export function parseCsvToImportRows(csvText: string): ParseCsvResult {
   const dataLines = lines.slice(headerRowIndex + 1);
   const rows: SurveyImportRow[] = [];
 
-  const expectedMinColumns = EXPORT_CSV_HEADERS.length;
+  const expectedMinColumns = REQUIRED_CSV_COLUMN_COUNT;
   const dataStartRow = headerRowIndex + 2; // 1-based（ヘッダー行の次がデータ1件目）
   for (let i = 0; i < dataLines.length; i++) {
     const values = dataLines[i];

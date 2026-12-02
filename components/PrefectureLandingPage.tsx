@@ -10,6 +10,7 @@ import type {
   PrefectureSchoolRow,
 } from '@/lib/schools/getPrefectureLandingData';
 import PrefectureSchoolListRow from '@/components/PrefectureSchoolListRow';
+import RegionalReviewThemes from '@/components/RegionalReviewThemes';
 import RegionalSchoolCard, { type RegionalSchoolCardData } from '@/components/RegionalSchoolCard';
 import RegionalSchoolFinder from '@/components/RegionalSchoolFinder';
 import {
@@ -295,9 +296,7 @@ function SchoolList({
             {prefecture}のキャンパスに通った人の口コミがある学校
           </h3>
           <p className="mt-1 mb-4 text-sm text-gray-600 leading-relaxed">
-            {prefecture}内の口コミが多い順に、最大{PREFECTURE_REGIONAL_CARD_LIMIT}校の声を紹介しています。
-            {data.localReviewSchoolCount > featuredRows.length &&
-              `ほかの学校の${prefecture}内の口コミ件数は、下の一覧に載せています。`}
+            {prefecture}内の口コミが多い順に、最大{PREFECTURE_REGIONAL_CARD_LIMIT}校の声を紹介します。ほかの掲載校も、紹介できる口コミを各校1件ずつ載せています。
           </p>
           <ul className="space-y-5" data-regional-list>
             {featuredRows.map((row) => {
@@ -585,7 +584,7 @@ function RegionalVoiceSection({ data }: { data: PrefectureLandingData }) {
       </p>
       {data.featuredRows.length > 0 && (
         <p className="mb-5 text-sm text-gray-700">
-          学校ごとの口コミは、上の一覧で{data.featuredRows.length}校分を紹介しています。
+          学校ごとの口コミは上の一覧で紹介しています。
           <a
             href="#pref-featured-heading"
             className="ml-1 font-semibold text-blue-700 underline decoration-blue-200 underline-offset-4 hover:text-blue-900"
@@ -955,6 +954,8 @@ export default function PrefectureLandingPage({
             <PrefecturePageCitySection data={data} />
 
             <SchoolList data={data} globalAverages={globalAverages} />
+
+            <RegionalReviewThemes themes={data.reviewThemes} />
 
             <LocationInsightsSection
               prefecture={prefecture}

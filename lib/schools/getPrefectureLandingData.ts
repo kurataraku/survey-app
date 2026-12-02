@@ -20,9 +20,11 @@ import {
 import { normalizeAreaName, toDisplayStationName } from '@/lib/regions/area-normalize';
 import { buildTuitionTableCell } from '@/lib/tuition/format';
 import {
-  fetchRegionalReviewExcerpts,
+  getPublicRegionalReviewSources,
+  selectRegionalSchoolReviews,
   type RegionalReviewExcerpt,
 } from '@/lib/schools/regionalReviewExcerpts';
+import { buildRegionalReviewThemes, getRegionalSchoolReviewSelections, type RegionalReviewTheme } from '@/lib/schools/regionalReviewThemes';
 import {
   findRegionalReviewStat,
   summarizeRegionalReviews,
@@ -34,7 +36,6 @@ import type { SchoolInstitutionType } from '@/lib/types/schools';
 import { buildAdmissionBadges, type AdmissionBadge } from '@/lib/schools/admissionProfiles';
 import { getCityLandingPath, getCityLandingsForPrefecture } from '@/lib/regions/city-landing';
 import { getPrefecturePageCityTarget } from '@/lib/regions/city-landing-candidates';
-import { getCityLandingData } from '@/lib/schools/getCityLandingData';
 import {
   buildPrefectureFinderAreas,
   PREFECTURE_REGIONAL_CARD_LIMIT,
@@ -43,7 +44,7 @@ import {
 } from '@/lib/schools/regionalLanding';
 import { selectRegionalHighlights } from '@/lib/schools/schoolHighlights';
 
-/** 一覧の1校分。口コミ本文はカードに載せる学校（featured）だけが持つ */
+/** 一覧の1校分。カードと簡易表示に同じ代表口コミを使う。 */
 export type PrefectureSchoolRow = {
   id: string;
   name: string;
@@ -82,7 +83,7 @@ export type PrefectureSchoolRow = {
   /** 一覧の標準の並び順（県内の口コミが多い順、次に学校全体の口コミが多い順） */
   defaultOrder: number;
   areaFilterIds: string[];
-  /** カードに載せる県内キャンパスの代表口コミ。カードに載せない学校は null */
+  /** 一覧に載せる代表口コミ。通学先は回答済みの範囲で表示する。 */
   excerpt: RegionalReviewExcerpt | null;
 };
 
@@ -128,6 +129,7 @@ export type PrefectureLandingData = {
   featuredRows: PrefectureSchoolRow[];
   /** カード以外の掲載校（標準の並び順） */
   otherRows: PrefectureSchoolRow[];
+  reviewThemes: RegionalReviewTheme[];
   finderAreas: FinderAreas;
   schoolTypeOptions: Array<{ key: SchoolInstitutionType; label: string; schoolCount: number }>;
   averageOverallSatisfaction: number | null;
@@ -211,24 +213,6 @@ function toRow(school: SearchSchool, prefecture: string): PrefectureSchoolRow {
   };
 }
 
-/** 都市LPのカードで使っている口コミ。県LPでは同じ学校に別の口コミがあればそちらを選ぶ */
-async function getCityLandingCardReviewIds(prefecture: string): Promise<Set<string>> {
-  const ids = new Set<string>();
-  for (const config of getCityLandingsForPrefecture(prefecture).filter(
-    (city) => city.publishWave === 'existing'
-  )) {
-    try {
-      const city = await getCityLandingData(config);
-      for (const row of city.rows) {
-        if (row.tier === 'a' && row.excerpt) ids.add(row.excerpt.id);
-      }
-    } catch (error) {
-      console.error('[getPrefectureLandingData] 都市LPの口コミ取得エラー:', error);
-    }
-  }
-  return ids;
-}
-
 function computeWeightedAverage(
   schools: SearchSchool[],
   field: 'overall_avg' | 'tuition_avg'
@@ -291,14 +275,17 @@ export const getPrefectureLandingData = cache(
     );
 
     const campusLocationsBySchool = new Map(schools.map((school) => [school.id, school.campus_locations]));
-    const excerpts = await fetchRegionalReviewExcerpts({
-      schools: baseRows.map((row) => ({ ...row, campusLocations: campusLocationsBySchool.get(row.id) })),
+    const reviewSchools = baseRows.map((row) => ({
+      id: row.id, name: row.name, slug: row.slug, localReviewCount: row.localReviewCount,
+      campusLocations: campusLocationsBySchool.get(row.id),
+    }));
+    const sources = await getPublicRegionalReviewSources();
+    const excerptBySchool = selectRegionalSchoolReviews({
+      schools: reviewSchools,
+      reviews: sources,
       prefecture,
-      // カードにするかは一覧の並び順で決めるため、抜粋は候補校すべてについて選んでおく
-      limit: baseRows.length,
-      excludeReviewIds: await getCityLandingCardReviewIds(prefecture),
+      preferredIds: getRegionalSchoolReviewSelections(prefecture),
     });
-    const excerptBySchool = new Map(excerpts.map((excerpt) => [excerpt.schoolId, excerpt]));
     const featuredIds = new Set(
       [...baseRows]
         .filter((row) => row.localReviewCount > 0 && excerptBySchool.has(row.id))
@@ -311,7 +298,7 @@ export const getPrefectureLandingData = cache(
       ...row,
       defaultOrder: orderById.get(row.id) ?? 0,
       areaFilterIds: finder.areaFilterIds[index],
-      excerpt: featuredIds.has(row.id) ? excerptBySchool.get(row.id) ?? null : null,
+      excerpt: excerptBySchool.get(row.id) ?? null,
     }));
     const listRows = [...rows].sort((a, b) => a.defaultOrder - b.defaultOrder);
 
@@ -391,8 +378,9 @@ export const getPrefectureLandingData = cache(
       localReviewSchoolCount: regionalReviewSummary.schoolCount,
       regionalReviewSummary,
       tuitionRows,
-      featuredRows: listRows.filter((row) => row.excerpt !== null),
-      otherRows: listRows.filter((row) => row.excerpt === null),
+      featuredRows: listRows.filter((row) => featuredIds.has(row.id)),
+      otherRows: listRows.filter((row) => !featuredIds.has(row.id)),
+      reviewThemes: buildRegionalReviewThemes({ schools: reviewSchools, sources, prefecture, representatives: excerptBySchool }),
       finderAreas: finder.areas,
       schoolTypeOptions: SCHOOL_TYPE_FILTERS.map((filter) => ({
         ...filter,

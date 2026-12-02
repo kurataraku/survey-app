@@ -3,6 +3,7 @@ import RegionalSchoolCard, {
   type RegionalSchoolCardData,
 } from '@/components/RegionalSchoolCard';
 import RegionalSchoolFinder from '@/components/RegionalSchoolFinder';
+import RegionalReviewThemes from '@/components/RegionalReviewThemes';
 import RegionalSchoolListRow, {
   type RegionalSchoolListRowData,
 } from '@/components/RegionalSchoolListRow';
@@ -90,7 +91,7 @@ function toListData(
     ),
     defaultOrder: row.defaultOrder,
     tuition: row.tuition,
-    excerpt: row.listExcerpt,
+    excerpt: row.excerpt,
     areaFilterIds: row.areaFilterIds,
   };
 }
@@ -354,7 +355,7 @@ export default function CityLandingPage({ data, intro, globalAverages }: CityLan
               {municipality}の通信制高校・サポート校 全{data.counts.totalSchools}校
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-gray-600">
-              {prefecture}内のキャンパスに通った人の口コミがある学校は、その声を大きく紹介しています。口コミがまだない学校も含め、
+              口コミは通学先を確認できた範囲を添えて紹介します。口コミがまだない学校も含め、
               {municipality}内に通えるキャンパスがある学校を掲載しています。
               満足度は学校全体の口コミの平均で、全国平均（当サイトに寄せられた全国の口コミの平均）との差も表示しています。
             </p>
@@ -388,6 +389,8 @@ export default function CityLandingPage({ data, intro, globalAverages }: CityLan
           </p>
           <TuitionDisclaimer className="mt-2" />
         </div>
+
+        <RegionalReviewThemes themes={data.reviewThemes} />
 
         <ThemeSchoolLists data={data} />
 

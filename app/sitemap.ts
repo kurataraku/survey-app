@@ -9,6 +9,7 @@ import {
   type ReviewSchoolLink,
 } from '@/lib/seo/school-review-counts';
 import { ATTENDANCE_SATISFACTION_RELEASE } from '@/lib/press-releases';
+import { buildReviewSitemapEntries, type SitemapReview } from '@/lib/seo/review-sitemap';
 
 const PAGE_SIZE = 1000;
 /** .in() のURL長を抑えるためのIDチャンクサイズ */
@@ -187,6 +188,7 @@ function buildStaticCore(baseUrl: string, apexUrl: string): MetadataRoute.Sitema
       changeFrequency: 'yearly',
       priority: 0.75,
     },
+    { url: `${baseUrl}/notices` },
     {
       url: `${baseUrl}/about`,
       lastModified: new Date(),
@@ -249,16 +251,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     schoolFrom += PAGE_SIZE;
   }
 
-  const allReviewLinks: ReviewSchoolLink[] = [];
+  const allReviewLinks: (ReviewSchoolLink & SitemapReview)[] = [];
   const latestReviewBySchool = new Map<string, string>();
   let reviewLinkFrom = 0;
   for (;;) {
     const { data: reviews, failed } = await fetchPageWithRetry<
-      ReviewSchoolLink & { created_at: string | null }
+      ReviewSchoolLink & SitemapReview
     >('survey_responses', () =>
       supabase
         .from('survey_responses')
-        .select('school_id, school_name, created_at, schools(id, status)')
+        .select('id, school_id, school_name, created_at, good_comment, bad_comment, schools(id, status)')
         .eq('is_public', true)
         .order('created_at', { ascending: false })
         .range(reviewLinkFrom, reviewLinkFrom + PAGE_SIZE - 1)
@@ -284,6 +286,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   );
 
   const reviewCountsBySchool = countReviewsBySchool(allSchools, allReviewLinks);
+  out.push(...buildReviewSitemapEntries(baseUrl, allSchools, allReviewLinks));
 
   // 実質空の学校ページをサイトマップから除くための公開コンテンツ状況
   const allSchoolIds = allSchools.map((school) => school.id);
@@ -314,7 +317,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
 
     const slug = encodePathSegment(school.slug);
-    const lastModified = school.updated_at ? new Date(school.updated_at) : new Date();
+    const dates = [school.updated_at, latestReviewBySchool.get(school.id)]
+      .filter((value): value is string => Boolean(value))
+      .map(value => new Date(value))
+      .filter(date => Number.isFinite(date.getTime()));
+    const lastModified = dates.length ? new Date(Math.max(...dates.map(date => date.getTime()))) : undefined;
 
     out.push({
       url: `${baseUrl}/schools/${slug}`,

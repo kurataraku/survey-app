@@ -2,7 +2,7 @@ import { cache } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import type { NextRequest } from 'next/server';
 import { fetchAllRows } from '@/lib/supabase/fetchAllRows';
-import { formatReviewCampusLabel, normalizeCampusLocations } from '@/lib/schools/campusLocations';
+import { formatReviewCampusLabel, normalizeCampusLocations, resolveReviewCampusPlace } from '@/lib/schools/campusLocations';
 import type { SchoolCampusLocation } from '@/lib/types/schools';
 
 export interface ReviewData {
@@ -23,6 +23,8 @@ export interface ReviewData {
   enrollment_year?: string | null;
   attendance_frequency?: string | null;
   campus_prefecture?: string | null;
+  /** 回答で特定できた市区町村だけを返す。本校所在地からは推測しない。 */
+  campus_municipality?: string | null;
   /** 「大阪府 大阪市北区」のような公開用のキャンパス所在地。市区町村が出せなければ都道府県のみ */
   campus_location_label: string | null;
   teaching_style: string[];
@@ -251,6 +253,8 @@ export const getReviewById = cache(
       }
     }
 
+    const campusPlace = resolveReviewCampusPlace(answers.campus_prefecture, answers.campus_city, campusLocations);
+
     return {
       id: review.id,
       school_id: review.school_id || null,
@@ -270,7 +274,8 @@ export const getReviewById = cache(
       enrollment_type: (answers.enrollment_type as string) || null,
       enrollment_year: (answers.enrollment_year as string) || null,
       attendance_frequency: (answers.attendance_frequency as string) || null,
-      campus_prefecture: (answers.campus_prefecture as string) || null,
+      campus_prefecture: campusPlace?.prefecture ?? null,
+      campus_municipality: campusPlace?.area?.municipality ?? null,
       campus_location_label: formatReviewCampusLabel(
         answers.campus_prefecture,
         answers.campus_city,

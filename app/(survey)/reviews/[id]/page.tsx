@@ -10,6 +10,8 @@ import { getReviewById, type ReviewData } from '@/lib/reviews/getReviewById';
 import { getReviewIds } from '@/lib/reviews/getReviewIds';
 import { appPath } from '@/lib/base-path';
 import { getAppBaseUrl } from '@/lib/env-check';
+import RegionalComparisonLinks from '@/components/RegionalComparisonLinks';
+import { buildReviewRegionLinks } from '@/lib/regions/regional-links';
 
 export const revalidate = 3600;
 
@@ -77,6 +79,11 @@ export default async function ReviewDetailPage({ params }: PageProps) {
     <div className="min-h-screen bg-gray-50 py-8">
       <StructuredData data={jsonLd} />
       <div className="max-w-4xl mx-auto px-4">
+        <RegionalComparisonLinks
+          links={buildReviewRegionLinks(review.campus_prefecture, review.campus_municipality)}
+          heading="この口コミの地域で、ほかの学校も比較する"
+          description="回答されたキャンパスの地域から、通える学校・学費・ほかの人の口コミを比較できます。"
+        />
         <div className="mb-6">
           {review.school_slug ? (
             <Link
