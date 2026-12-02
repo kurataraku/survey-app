@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import AdmissionBadgeList from '@/components/AdmissionBadgeList';
 import NationalAverageDiff from '@/components/NationalAverageDiff';
+import { CompactRegionalReview } from '@/components/RegionalReviewThemes';
 import { appPath } from '@/lib/base-path';
 import type { PrefectureSchoolRow } from '@/lib/schools/getPrefectureLandingData';
 import {
@@ -19,7 +20,7 @@ const ROW_HIGHLIGHT_LIMIT = 2;
 
 /**
  * 都道府県LPの一覧の1校分。東京など100校を超える県でも重くならないよう、
- * 要素数を旧比較表の1行と同程度に抑える（口コミの抜粋は載せず、カードに任せる）。
+ * 学校情報と短い代表口コミ1件を簡潔に表示する。
  */
 export default function PrefectureSchoolListRow({
   school,
@@ -110,6 +111,11 @@ export default function PrefectureSchoolListRow({
             口コミを書く
           </Link>
         </p>
+      )}
+      {school.excerpt && (
+        <div className="md:col-span-full">
+          <CompactRegionalReview review={school.excerpt} />
+        </div>
       )}
     </li>
   );

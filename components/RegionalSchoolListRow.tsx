@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import NationalAverageDiff from '@/components/NationalAverageDiff';
+import { CompactRegionalReview } from '@/components/RegionalReviewThemes';
 import { appPath } from '@/lib/base-path';
 import {
   formatRegionalLocation,
@@ -8,6 +9,7 @@ import {
 } from '@/lib/schools/regionalLanding';
 import type { SchoolInstitutionType } from '@/lib/types/schools';
 import type { buildTuitionTableCell } from '@/lib/tuition/format';
+import type { RegionalReviewExcerpt } from '@/lib/schools/regionalReviewExcerpts';
 
 export type RegionalSchoolListRowData = {
   id: string;
@@ -25,7 +27,7 @@ export type RegionalSchoolListRowData = {
   ratingDiff: number | null;
   defaultOrder: number;
   tuition: ReturnType<typeof buildTuitionTableCell>;
-  excerpt: string | null;
+  excerpt: RegionalReviewExcerpt | null;
   areaFilterIds: string[];
 };
 
@@ -79,11 +81,6 @@ export default function RegionalSchoolListRow({
               {school.highlights.join(' ／ ')}
             </p>
           )}
-          {school.excerpt && (
-            <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-600">
-              「{school.excerpt}」
-            </p>
-          )}
         </div>
 
         <div className="space-y-1.5 text-sm md:border-l md:border-slate-100 md:pl-5">
@@ -133,6 +130,7 @@ export default function RegionalSchoolListRow({
           )}
         </div>
       </div>
+      {school.excerpt && <CompactRegionalReview review={school.excerpt} />}
     </li>
   );
 }

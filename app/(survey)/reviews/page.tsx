@@ -5,6 +5,7 @@ import { getReviewsList } from '@/lib/reviews/getReviewsList';
 import type { Metadata } from 'next';
 import { getAppBaseUrl } from '@/lib/env-check';
 import { getReviewReasonGroup } from '@/lib/reviews/reason-groups';
+import { getReviewListSeo, reviewPageNumber } from '@/lib/seo/review-list-seo';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -18,15 +19,21 @@ function getStr(v: string | string[] | undefined): string {
   return Array.isArray(v) ? v[0] ?? '' : v;
 }
 
-export const metadata: Metadata = {
-  title: '最新口コミ',
-  description: '通信制高校の口コミ・評判を最新順で閲覧。実際に通った人のリアルな声で、あなたに合う学校を見つけよう。',
-  alternates: { canonical: `${getAppBaseUrl()}/reviews` },
-};
+export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
+  const resolved = await searchParams ?? {};
+  const seo = getReviewListSeo(`${getAppBaseUrl()}/reviews`, resolved);
+  return {
+    title: `最新口コミ${seo.page > 1 ? `（${seo.page}ページ目）` : ''}`,
+    description: '通信制高校の口コミ・評判を最新順で閲覧。実際に通った人のリアルな声で、あなたに合う学校を見つけよう。',
+    alternates: { canonical: seo.canonical },
+    robots: seo.robots,
+    openGraph: { url: seo.canonical },
+  };
+}
 
 export default async function ReviewsPage({ searchParams }: PageProps) {
   const resolved = searchParams instanceof Promise ? await searchParams : searchParams ?? {};
-  const page             = parseInt(getStr(resolved.page) || '1', 10);
+  const page             = reviewPageNumber(resolved);
   const sort             = getStr(resolved.sort) || 'newest';
   const attendanceFrequency = getStr(resolved.attendance_frequency) || '';
   const prefecture       = getStr(resolved.prefecture) || '';

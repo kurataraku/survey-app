@@ -1,6 +1,7 @@
 import { unstable_cache } from 'next/cache';
 import { createSupabaseClientWithLargeHeaders } from '@/lib/supabase/large-headers';
 import { normalizeCampusLocations } from '@/lib/schools/campusLocations';
+import { REGIONAL_REVIEWS_CACHE_TAG } from '@/lib/schools/revalidateRegionalReviews';
 import {
   fetchSearchSchoolsWithStats,
   type SchoolEntry,
@@ -58,5 +59,6 @@ export const getSchoolsDataset = unstable_cache(
   ['schools-dataset-v3'],
   {
     revalidate: 3600,
+    tags: [REGIONAL_REVIEWS_CACHE_TAG],
   }
 );

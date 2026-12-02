@@ -6,6 +6,7 @@ import StarRating from './StarRating';
 import ChipSelect from './ChipSelect';
 import TextAreaWithCounter from './TextAreaWithCounter';
 import SchoolAutocomplete from './SchoolAutocomplete';
+import CampusCityInput from './CampusCityInput';
 
 interface QuestionRendererProps {
   question: Question;
@@ -196,6 +197,10 @@ export default function QuestionRenderer({
             );
           }
         })()
+      ) : question.type === 'text' && question.id === 'campus_city' ? (
+        <Controller name={fieldName} control={control} defaultValue=""
+          render={({ field }) => <CampusCityInput schoolId={watch('school_id')} prefecture={watch('campus_prefecture')}
+            value={field.value ?? ''} onChange={field.onChange} onBlur={field.onBlur} />} />
       ) : question.type === 'text' && (
         <Controller
           name={fieldName}

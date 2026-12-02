@@ -1,3 +1,4 @@
+import { unstable_cache } from 'next/cache';
 import { createSupabaseClientWithLargeHeaders } from '@/lib/supabase/large-headers';
 import { normalizeAreaName, type NormalizedArea } from '@/lib/regions/area-normalize';
 import type { ReviewReasonGroupKey } from '@/lib/reviews/reason-groups';
@@ -7,6 +8,7 @@ import {
   type RegionalRespondentRole,
 } from '@/lib/schools/regionalReviews';
 import type { SchoolCampusLocation } from '@/lib/types/schools';
+import { REGIONAL_REVIEWS_CACHE_TAG } from '@/lib/schools/revalidateRegionalReviews';
 
 /** 地域LPに載せる口コミ抜粋。回答者が申告したキャンパス所在地で絞り込んだもの */
 export type RegionalReviewExcerpt = {
@@ -23,11 +25,12 @@ export type RegionalReviewExcerpt = {
   isCityCampus: boolean;
   /** 回答された市区町村の正規化値（例: 「大阪市北区」）。公開できない回答は null */
   campusArea: NormalizedArea | null;
+  campusPrefecture?: string | null;
   good: string | null;
   bad: string | null;
 };
 
-type ExcerptSourceSchool = {
+export type ExcerptSourceSchool = {
   id: string;
   name: string;
   slug: string | null;
@@ -90,12 +93,12 @@ type RankedExcerpt = {
 };
 
 function isBetterExcerpt(candidate: RankedExcerpt, current: RankedExcerpt): boolean {
-  if (candidate.excluded !== current.excluded) return !candidate.excluded;
   // 都市LPでは、その市のキャンパスだと回答した口コミを県内のほかの口コミより先に選ぶ。
   // 県LPは isCityCampus が常に false なので、この比較は順位に影響しない。
   if (candidate.excerpt.isCityCampus !== current.excerpt.isCityCampus) {
     return candidate.excerpt.isCityCampus;
   }
+  if (candidate.excluded !== current.excluded) return !candidate.excluded;
   if (candidate.completeness !== current.completeness) {
     return candidate.completeness > current.completeness;
   }
@@ -122,6 +125,7 @@ function rankExcerpt(
   const campusCity = municipality
     ? resolveReviewCampusArea(answers.campus_city, answers.campus_prefecture, school.campusLocations)
     : null;
+  const campusPlace = resolveReviewCampusPlace(answers.campus_prefecture, answers.campus_city, school.campusLocations);
   const respondentRole =
     review.respondent_role === '本人' || review.respondent_role === '保護者'
       ? review.respondent_role
@@ -139,9 +143,8 @@ function rankExcerpt(
       overall: toOverall(review.overall_satisfaction),
       attendance: optionalText(answers.attendance_frequency),
       isCityCampus: Boolean(municipality) && campusCity?.municipality === municipality,
-      campusArea:
-        resolveReviewCampusPlace(answers.campus_prefecture, answers.campus_city, school.campusLocations)
-          ?.area ?? null,
+      campusArea: campusPlace?.area ?? null,
+      campusPrefecture: campusPlace?.prefecture ?? null,
       good: truncate(fullGood, GOOD_LENGTH),
       bad: truncate(fullBad, BAD_LENGTH),
     },
@@ -244,47 +247,85 @@ export function selectRepresentativeRegionalReviewExcerpts(input: {
   return result;
 }
 
-/**
- * 回答で「主に通っていたキャンパス都道府県」が prefecture の公開口コミから、
- * 各学校の代表1件を選ぶ。
- * 市区町村まで申告されていない口コミを市の口コミとは表示しない（isCityCampus で区別する）。
- */
-export async function fetchRegionalReviewExcerpts(input: {
-  schools: ExcerptSourceSchool[];
-  prefecture: string;
-  municipality?: string;
-  limit?: number;
-  excludeReviewIds?: Iterable<string>;
-}): Promise<RegionalReviewExcerpt[]> {
+const REVIEW_PAGE_SIZE = 250;
+
+const getPublicReviewPage = unstable_cache(async (after: string | null) => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const targets = input.schools
-    .filter((school) => school.localReviewCount > 0)
-    .sort((a, b) => b.localReviewCount - a.localReviewCount);
-  if (!url || !key || targets.length === 0) return [];
-
+  if (!url || !key) return [];
   const supabase = createSupabaseClientWithLargeHeaders(url, key);
-  const { data, error } = await supabase
+  let query = supabase
     .from('survey_responses')
     .select(
-      'id, school_id, respondent_role, overall_satisfaction, good_comment, bad_comment, created_at, answers'
+      'id,school_id,respondent_role,overall_satisfaction,good_comment,bad_comment,created_at,campus_prefecture:answers->campus_prefecture,campus_city:answers->>campus_city,attendance_frequency:answers->>attendance_frequency,enrollment_type:answers->>enrollment_type,reason_for_choosing:answers->reason_for_choosing'
     )
-    .in('school_id', targets.map((school) => school.id))
     .eq('is_public', true)
-    .eq('answers->>campus_prefecture', input.prefecture)
-    .order('created_at', { ascending: false })
-    .limit(300);
+    .not('school_id', 'is', null)
+    .order('id')
+    .limit(REVIEW_PAGE_SIZE);
+  if (after) query = query.gt('id', after);
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data ?? []).map(({ campus_prefecture, campus_city, attendance_frequency, enrollment_type, reason_for_choosing, ...row }) => ({
+    ...row,
+    answers: { campus_prefecture, campus_city, attendance_frequency, enrollment_type, reason_for_choosing },
+  })) as RegionalReviewExcerptSource[];
+}, ['regional-public-review-page-v1'], { revalidate: 3600, tags: [REGIONAL_REVIEWS_CACHE_TAG] });
 
-  if (error) {
-    console.error('[regionalReviewExcerpts] 口コミ抜粋の取得エラー:', error.message);
-    return [];
+export async function getPublicRegionalReviewSources(): Promise<RegionalReviewExcerptSource[]> {
+  const reviews: RegionalReviewExcerptSource[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const batch = await getPublicReviewPage(after);
+    reviews.push(...batch);
+    if (batch.length < REVIEW_PAGE_SIZE) return reviews;
+    after = batch[batch.length - 1].id;
   }
+}
 
-  return selectRepresentativeRegionalReviewExcerpts({
-    schools: targets,
-    reviews: (data ?? []) as RegionalReviewExcerptSource[],
-    municipality: input.municipality,
-    limit: input.limit,
-    excludeReviewIds: input.excludeReviewIds,
-  });
+export function selectRegionalSchoolReviews(input: {
+  schools: ExcerptSourceSchool[];
+  reviews: RegionalReviewExcerptSource[];
+  prefecture: string;
+  municipality?: string;
+  preferredIds?: readonly string[];
+}): Map<string, RegionalReviewExcerpt> {
+  const schools = new Map(input.schools.map((school) => [school.id, school]));
+  const preferredIds = new Set(input.preferredIds);
+  const bestBySchool = new Map<string, RankedExcerpt>();
+  for (const review of input.reviews) {
+    const school = schools.get(review.school_id);
+    if (!school) continue;
+    const candidate = rankExcerpt(review, school, input.municipality);
+    if (!candidate) continue;
+    candidate.excluded = !preferredIds.has(review.id);
+    const current = bestBySchool.get(school.id);
+    const local = candidate.excerpt.campusPrefecture === input.prefecture;
+    if (!local) candidate.excerpt.isCityCampus = false;
+    const currentLocal = current?.excerpt.campusPrefecture === input.prefecture;
+    const choose = !current || (candidate.excluded !== current.excluded
+      ? !candidate.excluded
+      : local === currentLocal ? isBetterExcerpt(candidate, current) : local);
+    if (choose) {
+      bestBySchool.set(school.id, candidate);
+    }
+  }
+  return new Map([...bestBySchool].map(([id, entry]) => [id, entry.excerpt]));
+}
+
+export function describeRegionalReview(excerpt: RegionalReviewExcerpt): string[] {
+  const place = [excerpt.campusPrefecture, excerpt.campusArea?.city].filter(Boolean).join(' ');
+  const labels = [place ? `${place}の体験` : '通学先の地域は未確認'];
+  if (excerpt.respondentRole) labels.push(excerpt.respondentRole);
+  if (excerpt.attendance) {
+    const attendance = /^週[0-9０-９〜～-]+$/.test(excerpt.attendance) ? `${excerpt.attendance}日` : excerpt.attendance;
+    labels.push(`通学頻度 ${attendance.replace('ほぼオンライン/自宅', 'ほぼ自宅・オンライン')}`);
+  }
+  return labels;
+}
+
+export function getRegionalReviewExcerpt(
+  source: RegionalReviewExcerptSource, school: ExcerptSourceSchool, municipality?: string
+): RegionalReviewExcerpt | null {
+  return rankExcerpt(source, school, municipality)?.excerpt ?? null;
 }

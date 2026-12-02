@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { revalidateRegionalReviews } from '@/lib/schools/revalidateRegionalReviews';
 import { requireAdmin } from '@/lib/auth/admin';
 import { duplicateGiftUrlMessage, findGrantWithSameGiftUrl } from '@/lib/campaign/giftUrlDuplicate';
 import { sendApprovedEmail } from '@/lib/email/sender';
@@ -80,6 +81,8 @@ export async function POST(
   if (error || !review) {
     return NextResponse.json({ error: '承認に失敗しました' }, { status: 500 });
   }
+
+  revalidateRegionalReviews(id);
 
   console.log('[approve] email:', review.email, 'is_duplicate:', review.is_duplicate_email);
 
