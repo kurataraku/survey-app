@@ -7,6 +7,10 @@
     {
       "path": "/tsushin-kuchikomi/api/cron/partnership-email",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/tsushin-kuchikomi/api/cron/campus-courses-reverify",
+      "schedule": "0 1 * * *"
     }
   ]
 }

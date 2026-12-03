@@ -32,6 +32,7 @@ type Dashboard = {
   undelivered: Undelivered[];
   schoolLink?: { school_link_url: string | null; school_link_updated_at: string | null; school_link_reviewed_at: string | null } | null;
   pendingLinks?: { school_id: string; school_link_url: string; school_link_updated_at: string | null; schools: SchoolRelation }[];
+  pendingCampusCourses?: { id: string; school_id: string; campus_key: string; created_at: string; schools: SchoolRelation }[];
   requestCount: number;
   schoolAuthReady: boolean;
   month: string;
@@ -274,6 +275,15 @@ export default function PartnershipOperator({ initialSchool }: { initialSchool: 
         </article>)}
       </section>
       <section className={panel}>
+        <h2 className="font-bold">キャンパス別コースの承認 {(dashboard.pendingCampusCourses ?? []).length}件</h2>
+        <p className="text-sm text-slate-600">学校が提出したキャンパス別のコース情報です。承認するまで公開ページには出ません。学校の編集画面で、公開中との差分とAI校閲の結果を見て承認・差し戻しをしてください。</p>
+        {!(dashboard.pendingCampusCourses ?? []).length && <p className="text-sm text-slate-600">承認待ちの提出はありません。</p>}
+        {(dashboard.pendingCampusCourses ?? []).map((item) => <article key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-4 text-sm">
+          <span>{relatedName(item.schools)}　提出 {formatDate(item.created_at)}</span>
+          <Link className="text-blue-700 underline" href={appPath(`/admin/schools/${item.school_id}/edit?tab=campus-courses`)}>確認する</Link>
+        </article>)}
+      </section>
+      <section className={panel}>
         <h2 className="font-bold">学校提供情報の確認</h2>
         {!dashboard.content.length && <p className="text-sm text-slate-600">対象の掲載はありません。</p>}
         {dashboard.content.map((post) => <article key={post.id} className="space-y-2 rounded-lg border p-4">
@@ -315,7 +325,7 @@ export default function PartnershipOperator({ initialSchool }: { initialSchool: 
       {notices.length > 0 && <section className={panel}>
         <h2 className="font-bold">送信待ち・失敗した通知</h2>
         {notices.map((item) => <div className="flex flex-wrap items-center gap-3" key={`${item.event_kind}:${item.event_id}`}>
-          <span className="text-sm">{relatedName(item.schools)}　{item.event_kind === 'request_shared' ? '資料請求' : '掲載停止'}</span>
+          <span className="text-sm">{relatedName(item.schools)}　{item.event_kind === 'request_shared' ? '資料請求' : item.event_kind === 'content_stopped' ? '掲載停止' : item.event_kind === 'campus_courses_reviewed' ? 'キャンパス別コースの承認結果' : 'キャンパス別コースの再確認'}</span>
           <button className={secondary} disabled={busy} onClick={() => void action({ type: 'retry', id: item.event_id, kind: item.event_kind })}>再送する</button>
         </div>)}
       </section>}

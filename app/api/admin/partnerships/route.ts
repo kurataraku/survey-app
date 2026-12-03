@@ -11,7 +11,7 @@ const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('disable_member'), schoolId: uuid, userId: uuid }),
   z.object({ type: z.literal('request'), id: uuid, action: z.enum(['viewed', 'shared', 'held', 'cancelled']) }),
   z.object({ type: z.literal('content'), id: uuid, action: z.enum(['approve', 'stop']), reason: z.string().trim().max(600).optional() }),
-  z.object({ type: z.literal('retry'), id: uuid, kind: z.enum(['request_shared', 'content_stopped']) }),
+  z.object({ type: z.literal('retry'), id: uuid, kind: z.enum(['request_shared', 'content_stopped', 'campus_courses_reviewed', 'campus_courses_reverify']) }),
   z.object({ type: z.literal('clear_school_link'), schoolId: uuid }),
   z.object({ type: z.literal('approve_school_link'), schoolId: uuid, url: z.string().max(600) }),
 ]);
@@ -97,6 +97,11 @@ export async function GET(request: NextRequest) {
       return schoolId ? query.eq('school_id', schoolId) : query;
     })(),
   ]);
+  // 学校が提出したキャンパス別コース（運営の承認待ち）。テーブル未作成のときは空にする
+  let campusQuery = db.from('school_campus_courses').select('id, school_id, campus_key, created_at, schools(name)')
+    .eq('status', 'pending').order('created_at', { ascending: true }).limit(40);
+  if (schoolId) campusQuery = campusQuery.eq('school_id', schoolId);
+  const pendingCampus = await campusQuery;
   if ([list, posts, schools, school, settings, members, notices].some((item) => item?.error)) return json({ error: '提携情報を取得できませんでした。データベースの設定をご確認ください。' }, 503);
   // email_deliveries は未適用でも画面全体を落とさない（マイグレーション前でも従来どおり使える）
   if (schoolId && !school?.data) return json({ error: '学校が見つかりません。' }, 404);
@@ -104,7 +109,8 @@ export async function GET(request: NextRequest) {
     settings: settings?.data ?? defaultSettings, members: members?.data ?? [], notices: withSchoolName(notices.data), undelivered: undelivered.error ? [] : (undelivered.data ?? []),
     // 学校が自校の管理画面で設定したリンク（列が未作成のときは出さない）
     schoolLink: schoolLink?.error ? null : (schoolLink?.data ?? null),
-    pendingLinks: pendingLinks.error ? [] : (pendingLinks.data ?? []), month: period.month, schoolAuthReady: Boolean(schoolAuthAdmin()) });
+    pendingLinks: pendingLinks.error ? [] : (pendingLinks.data ?? []),
+    pendingCampusCourses: pendingCampus.error ? [] : (pendingCampus.data ?? []), month: period.month, schoolAuthReady: Boolean(schoolAuthAdmin()) });
 }
 
 export async function POST(request: NextRequest) {

@@ -9,6 +9,7 @@ import AISummaryEditor from '@/components/AISummaryEditor';
 import SeoSectionsEditor from '@/components/SeoSectionsEditor';
 import TuitionEditor from '@/components/TuitionEditor';
 import CourseEditor from '@/components/CourseEditor';
+import CampusCourseAdminEditor from '@/components/campus-courses/CampusCourseAdminEditor';
 import AdmissionProfileEditor from '@/components/AdmissionProfileEditor';
 import { SchoolFormData, School } from '@/lib/types/schools';
 import { apiPath, appPath } from '@/lib/base-path';
@@ -28,7 +29,7 @@ export default function EditSchoolPage() {
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    'basic' | 'reviews' | 'ai-summary' | 'seo-sections' | 'tuition' | 'courses' | 'admission'
+    'basic' | 'reviews' | 'ai-summary' | 'seo-sections' | 'tuition' | 'courses' | 'campus-courses' | 'admission'
   >('basic');
   const [prefectureStats, setPrefectureStats] = useState<PrefectureStat[]>([]);
   const [totalResponses, setTotalResponses] = useState(0);
@@ -54,6 +55,11 @@ export default function EditSchoolPage() {
     () => allSchools.find((s) => s.id === mergeTargetId) ?? null,
     [allSchools, mergeTargetId]
   );
+
+  // 提携管理の承認一覧などから「キャンパス別コース」タブを直接開けるようにする（?tab=campus-courses）
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'campus-courses') setActiveTab('campus-courses');
+  }, []);
 
   useEffect(() => {
     fetchSchool();
@@ -365,6 +371,16 @@ export default function EditSchoolPage() {
               コース
             </button>
             <button
+              onClick={() => setActiveTab('campus-courses')}
+              className={`py-4 px-1 border-b-2 font-medium text-sm ${
+                activeTab === 'campus-courses'
+                  ? 'border-blue-500 text-blue-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              }`}
+            >
+              キャンパス別コース
+            </button>
+            <button
               onClick={() => setActiveTab('admission')}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'admission'
@@ -640,6 +656,8 @@ export default function EditSchoolPage() {
             <TuitionEditor schoolId={id} />
           ) : activeTab === 'courses' ? (
             <CourseEditor schoolId={id} />
+          ) : activeTab === 'campus-courses' ? (
+            <CampusCourseAdminEditor schoolId={id} />
           ) : activeTab === 'admission' ? (
             <AdmissionProfileEditor schoolId={id} />
           ) : (
