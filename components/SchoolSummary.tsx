@@ -8,6 +8,7 @@ import { appPath } from '@/lib/base-path';
 import { MIN_REVIEW_COUNT_FOR_TUITION_COMMUTE_TREND } from '@/lib/schools/review-display-thresholds';
 import { CheckCircle2, XCircle, Bus } from 'lucide-react';
 import { formatCampusNearestStations, getCampusNearestStations } from '@/lib/schools/campusLocations';
+import { CAMPUS_COURSES_OPEN_EVENT } from '@/lib/campus-courses/view';
 import InstitutionTypeBadge from '@/components/InstitutionTypeBadge';
 import type { SchoolCampusLocation, SchoolInstitutionType } from '@/lib/types/schools';
 
@@ -28,18 +29,22 @@ function ratingVsGlobalLabel(
 /** 折りたたまずに表示するキャンパス数の上限 */
 const CAMPUS_LOCATIONS_PREVIEW_LIMIT = 6;
 
-function CampusLocationChips({ locations }: { locations: SchoolCampusLocation[] }) {
+function CampusLocationChips({
+  locations,
+  courseKeys,
+}: {
+  locations: SchoolCampusLocation[];
+  /** キャンパス別コースがあるキャンパスのキー。該当チップはそのキャンパスへのリンクにする */
+  courseKeys: ReadonlySet<string>;
+}) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {locations.map((location, index) => {
         const nearestStationsLabel = formatCampusNearestStations(
           getCampusNearestStations(location)
         );
-        return (
-          <span
-            key={`${location.prefecture}-${location.city}-${index}`}
-            className="inline-flex items-baseline gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs ring-1 ring-inset ring-blue-100"
-          >
+        const body = (
+          <>
             <span className="font-medium text-blue-700">
               {location.prefecture}
               {location.city}
@@ -47,6 +52,31 @@ function CampusLocationChips({ locations }: { locations: SchoolCampusLocation[] 
             {nearestStationsLabel && (
               <span className="text-gray-500">（{nearestStationsLabel}）</span>
             )}
+          </>
+        );
+        const key = location.key && courseKeys.has(location.key) ? location.key : null;
+        if (key) {
+          // 普通のアンカーリンク（JSなしでも移動できる）。JSが動けば絞り込みを解除してそのキャンパスを開く
+          return (
+            <a
+              key={key}
+              href={`#campus-${key}`}
+              onClick={() => window.dispatchEvent(new CustomEvent(CAMPUS_COURSES_OPEN_EVENT, { detail: key }))}
+              className="inline-flex items-baseline gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs ring-1 ring-inset ring-blue-200 hover:bg-blue-100"
+              title="このキャンパスの開講コースを見る"
+            >
+              {body}
+              <span className="text-blue-500" aria-hidden>↓</span>
+              <span className="sr-only">の開講コースを見る</span>
+            </a>
+          );
+        }
+        return (
+          <span
+            key={`${location.prefecture}-${location.city}-${index}`}
+            className="inline-flex items-baseline gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs ring-1 ring-inset ring-blue-100"
+          >
+            {body}
           </span>
         );
       })}
@@ -60,6 +90,8 @@ interface SchoolSummaryProps {
   prefectures?: string[];
   institutionType?: SchoolInstitutionType | null;
   campusLocations?: SchoolCampusLocation[] | null;
+  /** キャンパス別コースがあるキャンパスのキー（所在地チップをそのキャンパスへのリンクにする） */
+  campusCourseKeys?: string[];
   slug: string;
   overallAvg: number | null;
   reviewCount: number;
@@ -92,6 +124,7 @@ export default function SchoolSummary({
   prefectures,
   institutionType,
   campusLocations,
+  campusCourseKeys = [],
   slug,
   overallAvg,
   reviewCount,
@@ -125,6 +158,7 @@ export default function SchoolSummary({
   }
   const displayPrefectures = Array.from(allPrefecturesSet);
   const visibleCampusLocations = campusLocations ?? [];
+  const courseKeySet = new Set(campusCourseKeys);
 
   const showTuitionCommuteTrend =
     reviewCount >= MIN_REVIEW_COUNT_FOR_TUITION_COMMUTE_TREND &&
@@ -180,6 +214,7 @@ export default function SchoolSummary({
             </p>
             <CampusLocationChips
               locations={visibleCampusLocations.slice(0, CAMPUS_LOCATIONS_PREVIEW_LIMIT)}
+              courseKeys={courseKeySet}
             />
             {visibleCampusLocations.length > CAMPUS_LOCATIONS_PREVIEW_LIMIT && (
               <details className="group mt-1.5">
@@ -193,6 +228,7 @@ export default function SchoolSummary({
                 <div className="mt-1.5">
                   <CampusLocationChips
                     locations={visibleCampusLocations.slice(CAMPUS_LOCATIONS_PREVIEW_LIMIT)}
+                    courseKeys={courseKeySet}
                   />
                 </div>
               </details>

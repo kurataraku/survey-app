@@ -12,6 +12,8 @@ import type { PublicTuitionEstimate } from '@/lib/types/tuition';
 import { fetchPublicTuitionEstimates } from '@/lib/tuition/getTuitionEstimates';
 import type { PublicCourseListing } from '@/lib/types/courses';
 import { fetchPublicCourseListings } from '@/lib/courses/getCourseListings';
+import { fetchPublicCampusCourses } from '@/lib/campus-courses/server';
+import type { PublicCampusCourses } from '@/lib/campus-courses/model';
 
 export interface SchoolWithStats {
   id: string;
@@ -91,6 +93,8 @@ export interface SchoolWithStats {
   course_listing?: PublicCourseListing | null;
   /** 学校公式サイトURL（コース一覧の出典クレジット用） */
   official_url?: string | null;
+  /** 公開中のキャンパス別コース（campus_locations[].key と campus_key で紐づく）。全キャンパス分をHTMLに入れる */
+  campus_courses?: PublicCampusCourses[];
 }
 
 const EMPTY_GLOBAL_AVERAGES = {
@@ -222,7 +226,7 @@ export const getSchoolWithStats = cache(async (slug: string): Promise<SchoolWith
     'id, school_id, school_name, overall_satisfaction, good_comment, bad_comment, created_at, respondent_role, status, graduation_path, answers, schools(id, status)';
 
   // 2. AI要約・SEO本文・良い点・改善点傾向・口コミデータ・グローバル平均・学費目安を並列取得
-  const [aiSummaryResult, seoSectionsResult, reviewTendencyResult, rawReviewsResult, globalAverages, tuitionEstimates, courseListings] =
+  const [aiSummaryResult, seoSectionsResult, reviewTendencyResult, rawReviewsResult, globalAverages, tuitionEstimates, courseListings, campusCourses] =
     await Promise.all([
       supabase
         .from('school_ai_summaries')
@@ -261,6 +265,7 @@ export const getSchoolWithStats = cache(async (slug: string): Promise<SchoolWith
       getCachedGlobalAverages(),
       fetchPublicTuitionEstimates(supabase, [school.id]),
       fetchPublicCourseListings(supabase, [school.id]),
+      fetchPublicCampusCourses(supabase, school.id),
     ]);
 
   const resolvedAiSummary = aiSummaryResult.data;
@@ -527,6 +532,7 @@ export const getSchoolWithStats = cache(async (slug: string): Promise<SchoolWith
     })(),
     tuition_estimate: tuitionEstimates.get(school.id) ?? null,
     course_listing: courseListings.get(school.id) ?? null,
+    campus_courses: campusCourses,
     official_url: typeof school.official_url === 'string' && school.official_url.trim() ? school.official_url.trim() : null,
   };
 });

@@ -7,6 +7,8 @@ import Link from 'next/link';
 import { apiPath, appPath } from '@/lib/base-path';
 import { contentLabels, requestLabels } from '@/lib/partnerships/model';
 import PartnershipMfa from './PartnershipMfa';
+import CampusCoursePortalPanel from '@/components/campus-courses/CampusCoursePortalPanel';
+import type { CampusCourseWorkspace } from '@/lib/campus-courses/server';
 import { getPartnershipAuth } from './auth';
 
 const schoolEndpoint = apiPath('/api/school-portal');
@@ -31,6 +33,8 @@ type Dashboard = {
   requests: RequestRow[];
   counts: { shared: number; acknowledged: number; shipped: number };
   month: string;
+  /** キャンパス別コース（データベース未更新のときは null） */
+  campus_courses?: CampusCourseWorkspace | null;
 };
 
 function SchoolLogin({ onSuccess }: { onSuccess: () => void }) {
@@ -257,6 +261,23 @@ export default function SchoolPortal({ operatorSchoolId }: { operatorSchoolId?: 
     }
   }
 
+  async function postCampusCourses(payload: Record<string, unknown>, success: string): Promise<SaveResult> {
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch(portalUrl(operatorSchoolId), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await response.json();
+      if (!response.ok) {
+        if ([401, 403].includes(response.status)) await load();
+        return { ok: false, message: data.error ?? '保存できませんでした。' };
+      }
+      await load();
+      return { ok: true, message: success };
+    } catch {
+      return { ok: false, message: '通信に失敗しました。' };
+    }
+  }
+
   const total = dashboard ? Object.values(dashboard.counts).reduce((sum, value) => sum + value, 0) : 0;
   return <main className="mx-auto min-h-screen max-w-5xl space-y-5 px-4 py-8 sm:px-6">
     <div className="flex items-start justify-between gap-3"><h1 className="text-2xl font-bold">学校向け管理画面{operator && '（運営として表示中）'}</h1>
@@ -265,7 +286,7 @@ export default function SchoolPortal({ operatorSchoolId }: { operatorSchoolId?: 
         : phase !== 'loading' && phase !== 'login' && <button onClick={logout} className="text-sm text-blue-700 underline">ログアウト</button>}
     </div>
     {operator && <p className="rounded-lg border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-      運営として、この学校の管理画面を表示しています。写真・メッセージ・公式サイトのリンクは、代理で登録できます（運営の確認済みとして、すぐに公開されます）。資料請求の「確認済み」「発送済み」の記録は、学校の担当者だけが行えます。
+      運営として、この学校の管理画面を表示しています。写真・メッセージ・公式サイトのリンク・キャンパス別のコースは、代理で登録できます（運営の確認済みとして、すぐに公開されます）。資料請求の「確認済み」「発送済み」の記録は、学校の担当者だけが行えます。
     </p>}
     {phase === 'loading' && <p>読み込み中…</p>}
     {phase === 'login' && <SchoolLogin onSuccess={() => void load()} />}
@@ -305,6 +326,13 @@ export default function SchoolPortal({ operatorSchoolId }: { operatorSchoolId?: 
           return <ContentEditor key={content?.id ?? kind} kind={kind} content={content} result={contentResults[kind]} onSave={saveContent} photoUrl={(id) => portalUrl(operatorSchoolId, { photo: id })} operator={operator} />;
         })}
       </div>}
+      {dashboard.campus_courses && dashboard.campus_courses.campuses.length > 0 && <CampusCoursePortalPanel
+        workspace={dashboard.campus_courses}
+        operator={operator}
+        onSubmit={(payload) => postCampusCourses({ type: 'campus_courses_submit', ...payload },
+          operator ? '代理で入力して公開しました。学校ページには1分ほどで反映されます。' : '提出しました。運営が確認してから掲載します（結果はメールでお知らせします）。')}
+        onConfirm={(id) => postCampusCourses({ type: 'campus_courses_confirm', id }, '確認ありがとうございます。学校ページの確認日を更新しました。')}
+      />}
     </>}
   </main>;
 }

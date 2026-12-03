@@ -1,4 +1,5 @@
 import { normalizeAreaName, type NormalizedArea } from '@/lib/regions/area-normalize';
+import { prefectureSlugMap } from '@/lib/prefectures';
 import type { CampusLocationType, SchoolCampusLocation } from '@/lib/types/schools';
 
 const MAX_NEAREST_STATIONS_PER_CAMPUS = 2;
@@ -24,6 +25,43 @@ function parseLocationType(value: unknown): CampusLocationType | undefined {
   return typeof value === 'string' && (CAMPUS_LOCATION_TYPES as string[]).includes(value)
     ? (value as CampusLocationType)
     : undefined;
+}
+
+/** キャンパスの固定キーの形式（アンカー #campus-<key> にそのまま使えるASCII） */
+export const CAMPUS_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{2,59}$/;
+
+/** 新しいキャンパスキーを作る（例: "tokyo-3f9a2c"）。都道府県はキーの読みやすさのためだけに使う */
+export function buildCampusKey(prefecture: string): string {
+  const prefix = prefectureSlugMap[prefecture] ?? 'campus';
+  const random = globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 6);
+  return `${prefix}-${random}`;
+}
+
+/**
+ * キーが無い・形式が不正・同じ学校内で重複しているキャンパスにだけ新しいキーを振る。
+ * 既存のキーは変えない（キャンパス別コースの紐づけが切れるため）。
+ */
+export function ensureCampusKeys(locations: SchoolCampusLocation[]): SchoolCampusLocation[] {
+  const used = new Set<string>();
+  return locations.map((location) => {
+    let key = location.key && CAMPUS_KEY_PATTERN.test(location.key) && !used.has(location.key) ? location.key : '';
+    while (!key || used.has(key)) key = buildCampusKey(location.prefecture);
+    used.add(key);
+    return key === location.key ? location : { ...location, key };
+  });
+}
+
+/**
+ * キャンパス別コースを載せる対象か（本校・通学キャンパス・サポート校。種類未設定の既存データも含める）。
+ * スクーリング会場・試験会場・説明会のみの拠点は、所在地チップにだけ出す。
+ */
+export function isCampusCourseTarget(location: SchoolCampusLocation): boolean {
+  return (
+    !location.location_type ||
+    location.location_type === 'headquarters' ||
+    location.location_type === 'commute_campus' ||
+    location.location_type === 'support_campus'
+  );
 }
 
 /** 常設の学習拠点か（種類未設定の既存データは常設として扱う） */
@@ -137,7 +175,8 @@ function buildCampusLocation(
     .slice(0, MAX_NEAREST_STATIONS_PER_CAMPUS);
   const address = typeof record.address === 'string' ? record.address.trim() : '';
   const locationType = parseLocationType(record.location_type);
-  const location: SchoolCampusLocation = { prefecture, city };
+  const key = typeof record.key === 'string' && CAMPUS_KEY_PATTERN.test(record.key) ? record.key : '';
+  const location: SchoolCampusLocation = key ? { key, prefecture, city } : { prefecture, city };
   if (address) location.address = address;
   if (locationType) location.location_type = locationType;
   if (stations.length > 0) location.nearest_stations = stations;
@@ -180,9 +219,10 @@ export function normalizeCampusLocations(value: unknown): SchoolCampusLocation[]
   return locations.length > 0 ? locations : null;
 }
 
+/** 保存用の整形。キーが無いキャンパスには新しいキーを振る（サーバー側の保存処理で使う） */
 export function sanitizeCampusLocationsInput(campus_locations: unknown): SchoolCampusLocation[] {
   if (!Array.isArray(campus_locations)) return [];
-  return campus_locations
+  const locations = campus_locations
     .map((location) => {
       if (!location || typeof location !== 'object') return null;
       const record = location as Record<string, unknown>;
@@ -192,6 +232,7 @@ export function sanitizeCampusLocationsInput(campus_locations: unknown): SchoolC
       return buildCampusLocation(prefecture, city, record);
     })
     .filter((location): location is SchoolCampusLocation => Boolean(location));
+  return ensureCampusKeys(locations);
 }
 
 function getPrefectureSortIndex(prefecture: string, prefectureOrder: string[]): number {

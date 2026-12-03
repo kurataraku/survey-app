@@ -1,4 +1,5 @@
 import { getAppBaseUrl } from '@/lib/env-check';
+import { normalizeCampusLocations } from '@/lib/schools/campusLocations';
 import { createAdminSupabaseClient } from '@/lib/supabase/server';
 import { recordEmailSend } from './delivery';
 
@@ -117,6 +118,62 @@ export function buildContentStoppedMail(input: { schoolName: string; contentKind
   };
 }
 
+export function buildCampusCoursesReviewedMail(input: { schoolName: string; campus: string; approved: boolean; reason: string | null; portalUrl: string }) {
+  return {
+    subject: `【${mediaName}】キャンパス別コースの${input.approved ? '掲載を開始しました' : '修正をお願いします'}（${input.schoolName}）`,
+    message: [
+      input.schoolName,
+      'ご担当者さま',
+      '',
+      `${mediaName}（運営：株式会社キャリアエッセンス）です。`,
+      input.approved
+        ? 'ご提出いただいたキャンパス別のコース情報を確認し、学校ページへの掲載を開始しました。'
+        : 'ご提出いただいたキャンパス別のコース情報について、掲載前に修正をお願いしたい点がありました。',
+      '',
+      `■ キャンパス：${input.campus}`,
+      ...(input.approved ? [] : [`■ 修正のお願い：${input.reason ?? ''}`]),
+      '',
+      ...(input.approved
+        ? ['内容に変更があった場合は、学校向け管理画面からいつでも修正を提出できます。']
+        : ['【ご対応のお願い】', '学校向け管理画面で内容を修正のうえ、再度ご提出ください。運営が確認したあと、掲載します。']),
+      '',
+      '▼ 学校向け管理画面',
+      input.portalUrl,
+      '',
+      signature,
+    ].join('\n'),
+  };
+}
+
+export function buildCampusCoursesReverifyMail(input: { schoolName: string; campus: string; portalUrl: string }) {
+  return {
+    subject: `【${mediaName}】キャンパス別コースの内容確認のお願い（${input.schoolName}）`,
+    message: [
+      input.schoolName,
+      'ご担当者さま',
+      '',
+      `${mediaName}（運営：株式会社キャリアエッセンス）です。`,
+      '学校ページに掲載しているキャンパス別のコース情報は、最後の確認から1年が近づいています。',
+      '',
+      `■ キャンパス：${input.campus}`,
+      '',
+      '【ご対応のお願い】',
+      '学校向け管理画面で掲載内容をご確認ください。',
+      '・変更がなければ「内容に相違ありません」を押してください（すぐに確認日が更新されます）。',
+      '・変更があれば、内容を直して提出してください。',
+      '',
+      '※ 確認から1年を過ぎると、学校ページの表示が「最終確認 ◯年◯月」に変わり、内容が古い可能性がある旨の注意書きが出ます。',
+      '',
+      '▼ 学校向け管理画面',
+      input.portalUrl,
+      '',
+      loginGuide,
+      '',
+      signature,
+    ].join('\n'),
+  };
+}
+
 export function buildApplicantReceiptMail(input: { schoolName: string; requestId: string; receivedAt: Date }) {
   const received = input.receivedAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   return {
@@ -160,7 +217,9 @@ export async function sendSchoolInvitation(db: Db, email: string, schoolName: st
   return result.ok;
 }
 
-export async function sendQueuedSchoolNotifications(db: Db, kind: 'request_shared' | 'content_stopped', eventId: string) {
+export type SchoolNotificationKind = 'request_shared' | 'content_stopped' | 'campus_courses_reviewed' | 'campus_courses_reverify';
+
+export async function sendQueuedSchoolNotifications(db: Db, kind: SchoolNotificationKind, eventId: string) {
   const { data: rows, error } = await db.from('school_partner_notifications').select('id, member_id, school_id, status, attempted_at')
     .eq('event_kind', kind).eq('event_id', eventId).in('status', ['pending', 'failed', 'sending']);
   if (error) return false;
@@ -170,13 +229,25 @@ export async function sendQueuedSchoolNotifications(db: Db, kind: 'request_share
     ? await db.from('school_partner_content').select('kind, stop_reason').eq('id', eventId).single() : null;
   const material = kind === 'request_shared'
     ? await db.from('school_material_requests').select('status, access_until').eq('id', eventId).single() : null;
-  if (content?.error || material?.error) return false;
-  const school = await db.from('schools').select('name').eq('id', rows[0].school_id).single();
+  const campusCourses = kind === 'campus_courses_reviewed' || kind === 'campus_courses_reverify'
+    ? await db.from('school_campus_courses').select('campus_key, status, reject_reason').eq('id', eventId).single() : null;
+  if (content?.error || material?.error || campusCourses?.error) return false;
+  const school = await db.from('schools').select('name, campus_locations').eq('id', rows[0].school_id).single();
   if (school.error || !school.data?.name) return false;
   const portalUrl = `${getAppBaseUrl()}/school-portal`;
+  const campusLocation = campusCourses?.data
+    ? (normalizeCampusLocations(school.data.campus_locations) ?? []).find((location) => location.key === campusCourses.data.campus_key)
+    : null;
+  const campus = campusLocation ? `${campusLocation.prefecture} ${campusLocation.city}` : '（キャンパス）';
   const { subject, message } = kind === 'request_shared'
     ? buildRequestSharedMail({ schoolName: school.data.name, requestId: eventId, accessUntil: material?.data?.access_until, portalUrl })
-    : buildContentStoppedMail({ schoolName: school.data.name, contentKind: content?.data?.kind ?? '', reason: content?.data?.stop_reason ?? '', portalUrl });
+    : kind === 'content_stopped'
+      ? buildContentStoppedMail({ schoolName: school.data.name, contentKind: content?.data?.kind ?? '', reason: content?.data?.stop_reason ?? '', portalUrl })
+      : kind === 'campus_courses_reviewed'
+        ? buildCampusCoursesReviewedMail({ schoolName: school.data.name, campus, approved: campusCourses?.data?.status !== 'rejected', reason: campusCourses?.data?.reject_reason ?? null, portalUrl })
+        : buildCampusCoursesReverifyMail({ schoolName: school.data.name, campus, portalUrl });
+  // 再確認のお願いは、送る前に学校が確認・修正していたら（公開中の版でなくなっていたら）送らない
+  const outdatedCampusNotice = kind === 'campus_courses_reverify' && campusCourses?.data?.status !== 'published';
 
   const results = await Promise.allSettled(rows.map(async (row) => {
     if (row.status === 'sending' && row.attempted_at && Date.now() - Date.parse(row.attempted_at) < 120_000) return false;
@@ -191,7 +262,7 @@ export async function sendQueuedSchoolNotifications(db: Db, kind: 'request_share
     const inactiveRequest = material?.data && (material.data.status === 'cancelled' || Date.parse(material.data.access_until) <= Date.now());
     let status: 'failed' | 'skipped' | 'sent' = 'failed';
     if (!memberError) {
-      if (!member || inactiveRequest) status = 'skipped';
+      if (!member || inactiveRequest || outdatedCampusNotice) status = 'skipped';
       else {
         const result = await send(member.email, subject, message, `school-notice-${row.id}`);
         status = result.ok ? 'sent' : 'failed';

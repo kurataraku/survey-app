@@ -33,6 +33,8 @@ import RequestNotificationCta from '@/components/RequestNotificationCta';
 import TuitionEstimateBlock from '@/components/TuitionEstimateBlock';
 import TuitionDisclaimer from '@/components/TuitionDisclaimer';
 import CourseListBlock from '@/components/CourseListBlock';
+import CampusCoursesSection from '@/components/CampusCoursesSection';
+import { buildCampusCourseView } from '@/lib/campus-courses/view';
 import { hasDisplayableTuition } from '@/lib/tuition/format';
 import { isSupportSchool, SUPPORT_SCHOOL_TUITION_CAUTION } from '@/lib/schools/institution-type';
 import { GA_EVENTS } from '@/lib/analytics/events';
@@ -209,6 +211,11 @@ export default function SchoolDetailClient({
   };
 
   const fvSummary = useMemo(() => sliceSummaryForFv(parsedAiSummary, 4), [parsedAiSummary]);
+  // キャンパス別の開講コース（対象キャンパス2つ以上・公開中のコース情報1件以上のときだけ出す）
+  const campusCourseView = useMemo(
+    () => buildCampusCourseView(school.campus_locations, school.campus_courses),
+    [school.campus_locations, school.campus_courses]
+  );
   const showTuitionCommuteTrend = school.review_count >= MIN_REVIEW_COUNT_FOR_TUITION_COMMUTE_TREND;
   const decisionLeadTruncated = useMemo(() => {
     const t = parsedAiSummary.overviewPlain.trim();
@@ -251,6 +258,7 @@ export default function SchoolDetailClient({
         prefectures={school.prefectures || undefined}
         institutionType={school.institution_type}
         campusLocations={school.campus_locations}
+        campusCourseKeys={campusCourseView.visible ? campusCourseView.keysWithData : []}
         slug={encodedSlug}
         overallAvg={school.overall_avg}
         reviewCount={school.review_count}
@@ -509,6 +517,11 @@ export default function SchoolDetailClient({
           <a href="#section-learning-style" className="shrink-0 rounded-full bg-white px-4 py-2 font-semibold text-gray-700 ring-1 ring-inset ring-gray-200 hover:bg-gray-50">
             学習スタイル
           </a>
+          {campusCourseView.visible && (
+            <a href="#section-campus-courses" className="shrink-0 rounded-full bg-white px-4 py-2 font-semibold text-gray-700 ring-1 ring-inset ring-gray-200 hover:bg-gray-50">
+              キャンパス別
+            </a>
+          )}
           <a href="#section-fit" className="shrink-0 rounded-full bg-white px-4 py-2 font-semibold text-gray-700 ring-1 ring-inset ring-gray-200 hover:bg-gray-50">
             向き不向き
           </a>
@@ -771,8 +784,16 @@ export default function SchoolDetailClient({
             <CourseListBlock
               listing={school.course_listing}
               officialUrl={school.official_url ?? null}
-              className="mb-5"
+              className={campusCourseView.visible ? 'mb-3' : 'mb-5'}
             />
+          )}
+          {campusCourseView.visible && (
+            <p className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-blue-50/70 px-3 py-2 text-sm text-gray-700">
+              開講しているコースはキャンパスによって異なります。
+              <a href="#section-campus-courses" className="font-semibold text-blue-700 hover:underline">
+                キャンパス別に見る ↓
+              </a>
+            </p>
           )}
           <p className="text-sm text-gray-600 leading-relaxed mb-5">
             以下は学校公式のコース一覧ではなく、このサイトに口コミを投稿した人の回答分布です。学習スタイルや選んだ理由は、在籍コース・時期・キャンパスによって変わる可能性があります。
@@ -814,6 +835,14 @@ export default function SchoolDetailClient({
             </p>
           )}
         </section>
+
+        {campusCourseView.visible && (
+          <CampusCoursesSection
+            view={campusCourseView}
+            schoolName={school.name}
+            officialUrl={school.official_url ?? null}
+          />
+        )}
 
         {(fvSummary.fitsBullets.length > 0 || fvSummary.notFitsBullets.length > 0 || flexibilitySeo) && (
           <section id="section-fit" className="bg-white rounded-2xl shadow-md p-6 md:p-8 border border-gray-200">

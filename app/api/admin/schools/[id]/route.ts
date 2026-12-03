@@ -99,6 +99,7 @@ export async function PUT(
       official_url,
       is_public,
       status,
+      intro_change,
     } = body;
 
     // バリデーション
@@ -147,7 +148,7 @@ export async function PUT(
 
     const { data: currentSchool } = await supabase
       .from('schools')
-      .select('name, status, slug')
+      .select('name, status, slug, intro')
       .eq('id', id)
       .single();
 
@@ -243,6 +244,25 @@ export async function PUT(
         { error: '学校情報の更新に失敗しました', details: updateError.message },
         { status: 500 }
       );
+    }
+
+    // 紹介文が変わったときだけ変更履歴を残す（テーブル未作成でも保存自体は成功させる）
+    const previousIntro = (currentSchool?.intro ?? '').trim();
+    const nextIntro = (typeof intro === 'string' ? intro : '').trim();
+    if (currentSchool && previousIntro !== nextIntro) {
+      const change = intro_change && typeof intro_change === 'object' ? (intro_change as Record<string, unknown>) : {};
+      const text = (value: unknown, max: number) =>
+        typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null;
+      const { error: revisionError } = await supabase.from('school_intro_revisions').insert({
+        school_id: id,
+        before_text: previousIntro || null,
+        after_text: nextIntro || null,
+        change_reason: text(change.reason, 500),
+        requested_by: text(change.requested_by, 200),
+        ai_review: change.ai_review && typeof change.ai_review === 'object' ? change.ai_review : null,
+        changed_by: authResult.adminUser.id === 'agent' ? null : authResult.user.id,
+      });
+      if (revisionError) console.error('紹介文の変更履歴を保存できませんでした:', revisionError.message);
     }
 
     const previousSlug = normalizeSlugValue(currentSchool?.slug);

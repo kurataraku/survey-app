@@ -13,6 +13,12 @@ export type CampusLocationType =
   | 'event_only';
 
 export type SchoolCampusLocation = {
+  /**
+   * キャンパスの固定キー（例: "tokyo-3f9a2c"）。キャンパス別コース（school_campus_courses.campus_key）と
+   * 公開ページのアンカー（#campus-<key>）に使う。一度振ったら都道府県・市区町村を直しても変えない。
+   * 保存時（sanitizeCampusLocationsInput）に未設定なら自動で振る。
+   */
+  key?: string;
   prefecture: string;
   city: string;
   /** 番地まで含む所在地（公立校など一部のみ） */
@@ -56,6 +62,12 @@ export interface SchoolFormData {
   faq: Array<{ question: string; answer: string }>;
   official_url?: string;
   is_public: boolean;
+  /** 紹介文を変えたときの記録（school_intro_revisions に残す。紹介文が変わらなければ使わない） */
+  intro_change?: {
+    reason: string;
+    requested_by: string;
+    ai_review: unknown;
+  };
 }
 
 

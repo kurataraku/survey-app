@@ -15,6 +15,8 @@ import {
   callPerplexityForCampusLocations,
   type PerplexityCampusLocation,
 } from '@/lib/perplexity/client';
+import { ensureCampusKeys } from '@/lib/schools/campusLocations';
+import type { SchoolCampusLocation } from '@/lib/types/schools';
 
 dotenv.config({ path: path.join(process.cwd(), '.env.local') });
 
@@ -266,9 +268,12 @@ function normalizeLocation(location: PerplexityCampusLocation): PerplexityCampus
     .map((station) => station.trim())
     .filter(Boolean)
     .slice(0, 1);
+  // 既存キャンパスのキー・種類・番地は残す（キャンパス別コースの紐づけが切れないように）
+  const { nearest_stations: _stations, ...rest } = location as PerplexityCampusLocation & { key?: string };
+  void _stations;
   return nearestStations.length > 0
-    ? { prefecture, city, nearest_stations: nearestStations }
-    : { prefecture, city };
+    ? { ...rest, prefecture, city, nearest_stations: nearestStations }
+    : { ...rest, prefecture, city };
 }
 
 /**
@@ -421,7 +426,7 @@ async function main() {
         });
         const { error } = await supabase
           .from('schools')
-          .update({ campus_locations: mergedLocations })
+          .update({ campus_locations: ensureCampusKeys(mergedLocations as SchoolCampusLocation[]) })
           .eq('id', school.id);
         if (error) throw error;
         ok++;
