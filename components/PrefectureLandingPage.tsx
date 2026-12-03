@@ -963,8 +963,6 @@ export default function PrefectureLandingPage({
               cityLandings={data.cityLandings}
             />
 
-            <RegionalVoiceSection data={data} />
-
             <section className="mb-8" aria-labelledby="pref-rankings-heading">
               <h2 id="pref-rankings-heading" className="text-xl font-bold text-gray-900 mb-2">
                 {prefecture}の口コミ評価から見る学校
@@ -1061,6 +1059,8 @@ export default function PrefectureLandingPage({
                 ))}
               </ul>
             </section>
+
+            <RegionalVoiceSection data={data} />
 
             <section
               className="mb-10 rounded-xl border border-gray-200 bg-white p-5 md:p-6"
