@@ -620,7 +620,8 @@ export default function SchoolDetailClient({
         )}
       </section>
 
-      <div className="grid gap-8 mb-8">
+      {/* grid-cols-1（= minmax(0,1fr)）: 中の1セクションが広い内容を持っても、列ごと横に広がらないようにする */}
+      <div className="grid grid-cols-1 gap-8 mb-8">
         <section id="section-good-reputation" className="bg-white rounded-2xl shadow-md p-6 md:p-8 border border-gray-200">
           <h2 className="text-xl font-bold text-gray-900 mb-4">良い口コミ・評価されている点</h2>
           {school.review_tendency?.good_points.length ? (

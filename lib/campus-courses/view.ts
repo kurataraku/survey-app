@@ -14,7 +14,7 @@ export interface CampusCourseViewItem {
 export interface CampusCourseView {
   /** セクションを出すか（対象キャンパス2つ以上・公開中のコース情報1件以上） */
   visible: boolean;
-  /** 都道府県ごと（campus_locations の並び順で最初に出てきた順） */
+  /** 都道府県ごと（campus_locations の並び順で最初に出てきた順）。各都道府県の中は、コース情報があるキャンパスが先 */
   groups: Array<{ prefecture: string; items: CampusCourseViewItem[] }>;
   items: CampusCourseViewItem[];
   /** 公開中のコース情報があるキャンパスのキー（所在地チップのリンク先） */
@@ -42,6 +42,8 @@ export function buildCampusCourseView(
     if (group) group.items.push(item);
     else groups.push({ prefecture: item.location.prefecture, items: [item] });
   }
+  // 同じ都道府県の中では、コース情報があるキャンパスを先に出す（並べ替えは安定なので、それぞれの中は元の順）
+  for (const group of groups) group.items.sort((a, b) => Number(Boolean(b.data)) - Number(Boolean(a.data)));
 
   const keysWithData = items.filter((item) => item.data).map((item) => item.key);
   const courseNames = [...new Set(items.flatMap((item) => item.data?.courses.map((course) => course.name) ?? []))];
