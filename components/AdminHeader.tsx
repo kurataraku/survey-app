@@ -95,6 +95,12 @@ export default function AdminHeader() {
                 高校管理
               </Link>
               <Link
+                href={appPath('/admin/campus-courses')}
+                className="text-gray-600 hover:text-gray-900 px-3 py-2 rounded-md text-sm font-medium"
+              >
+                キャンパス別コース
+              </Link>
+              <Link
                 href={appPath('/admin/articles')}
                 className="text-gray-600 hover:text-gray-900 px-3 py-2 rounded-md text-sm font-medium"
               >

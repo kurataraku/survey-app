@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
   ]);
   // 学校が提出したキャンパス別コース（運営の承認待ち）。テーブル未作成のときは空にする
   let campusQuery = db.from('school_campus_courses').select('id, school_id, campus_key, created_at, schools(name)')
-    .eq('status', 'pending').order('created_at', { ascending: true }).limit(40);
+    .eq('status', 'pending').eq('submitted_scope', 'school').order('created_at', { ascending: true }).limit(40);
   if (schoolId) campusQuery = campusQuery.eq('school_id', schoolId);
   const pendingCampus = await campusQuery;
   if ([list, posts, schools, school, settings, members, notices].some((item) => item?.error)) return json({ error: '提携情報を取得できませんでした。データベースの設定をご確認ください。' }, 503);

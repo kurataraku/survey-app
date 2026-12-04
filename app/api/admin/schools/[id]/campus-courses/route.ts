@@ -20,9 +20,11 @@ const actionSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('review'),
     id: uuid,
-    action: z.enum(['approve', 'reject', 'withdraw']),
+    action: z.enum(['approve', 'reject', 'withdraw', 'verify']),
     reason: z.string().trim().max(600).optional(),
   }),
+  // AIが取得して未確認の公開行を、この学校の分まとめて確認済みにする
+  z.object({ type: z.literal('verify_all_ai') }),
 ]);
 
 type Params = { params: Promise<{ id: string }> };
@@ -87,6 +89,24 @@ export async function POST(request: NextRequest, { params }: Params) {
     return NextResponse.json({ id: data, ai_review: aiReview }, { status: 201 });
   }
 
+  if (action.type === 'verify_all_ai') {
+    const { data: rows, error: listError } = await db
+      .from('school_campus_courses')
+      .select('id')
+      .eq('school_id', schoolId)
+      .eq('status', 'published')
+      .eq('origin', 'ai')
+      .is('verified_at', null)
+      .is('school_confirmed_at', null);
+    if (listError) return NextResponse.json({ error: '確認対象を取得できませんでした' }, { status: 503 });
+    let verified = 0;
+    for (const row of rows ?? []) {
+      const { error } = await db.rpc('review_school_campus_courses', { p_id: row.id, p_action: 'verify', p_actor_id: auth.user.id, p_reason: null });
+      if (!error) verified += 1;
+    }
+    return NextResponse.json({ ok: true, verified });
+  }
+
   if (action.action === 'reject' && !action.reason) {
     return NextResponse.json({ error: '差し戻しの理由を入力してください（学校へのメールに載ります）' }, { status: 400 });
   }
@@ -99,6 +119,8 @@ export async function POST(request: NextRequest, { params }: Params) {
     p_reason: action.reason ?? null,
   });
   if (error) return NextResponse.json({ error: '原稿の状態が変わっています。画面を再読み込みしてください' }, { status: 409 });
+  // 確認済みにするだけなら公開ページの見た目は変わらないので、再生成も通知も不要
+  if (action.action === 'verify') return NextResponse.json({ ok: true });
   if (action.action !== 'reject') await refreshSchool(schoolId);
   const notified = action.action === 'withdraw' ? true : await sendQueuedSchoolNotifications(db, 'campus_courses_reviewed', action.id);
   return NextResponse.json({ ok: true, notified });

@@ -5,6 +5,7 @@ import { apiPath } from '@/lib/base-path';
 import {
   campusLabel,
   formatYearMonth,
+  isUnverifiedAiRecord,
   resolveCampusCourseBadge,
   type CampusCourseAdminRecord,
   type CampusCourseItem,
@@ -18,6 +19,7 @@ import CampusCourseForm, { diffCourseNames, draftFrom, draftToPayload, type Camp
 // 管理画面「キャンパス別コース」タブ。
 // ・学校の提出（確認待ち）を、公開中との差分とAI校閲を見て承認／差し戻しする
 // ・学校が入力しない場合は運営が入力して公開する（AI校閲を見てから公開）
+// ・AIが公式サイトから取得して公開した内容（未確認）を、根拠の抜粋を見て「確認済み」にする
 
 type Workspace = CampusCourseWorkspace<CampusCourseAdminRecord>;
 
@@ -87,6 +89,7 @@ export default function CampusCourseAdminEditor({ schoolId }: { schoolId: string
   const byCampus = (key: string, status: CampusCourseAdminRecord['status']) =>
     workspace.records.find((record) => record.campus_key === key && record.status === status) ?? null;
   const pending = workspace.records.filter((record) => record.status === 'pending');
+  const unverifiedAi = workspace.records.filter((record) => record.status === 'published' && isUnverifiedAiRecord(record));
   const campusOf = (key: string) => workspace.campuses.find((campus) => campus.key === key);
 
   const startEdit = (key: string) => {
@@ -221,7 +224,29 @@ export default function CampusCourseAdminEditor({ schoolId }: { schoolId: string
       )}
 
       <section className="space-y-3">
-        <h3 className="text-lg font-bold text-gray-900">キャンパス（{workspace.campuses.length}）</h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-lg font-bold text-gray-900">キャンパス（{workspace.campuses.length}）</h3>
+          {unverifiedAi.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">AI取得・未確認 {unverifiedAi.length}件</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  if (!confirm(`AIが取得した${unverifiedAi.length}キャンパス分を、内容を確認したうえで「確認済み」にしますか？（公開ページの見た目は変わりません）`)) return;
+                  const result = await post({ type: 'verify_all_ai' });
+                  if (result) {
+                    alert(`${result.verified}件を確認済みにしました`);
+                    await load();
+                  }
+                }}
+                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                AI取得分をまとめて確認済みにする
+              </button>
+            </div>
+          )}
+        </div>
         {workspace.campuses.length === 0 && <p className="text-sm text-gray-500">対象のキャンパスが登録されていません。</p>}
         <div className="divide-y divide-gray-200 rounded-xl border border-gray-200">
           {workspace.campuses.map((campus) => {
@@ -242,14 +267,29 @@ export default function CampusCourseAdminEditor({ schoolId }: { schoolId: string
                       )}
                     </p>
                     <p className="mt-1 text-xs text-gray-500">
+                      {published && isUnverifiedAiRecord(published) && (
+                        <span className="mr-1 rounded bg-amber-50 px-1.5 py-0.5 font-medium text-amber-800">AI取得・未確認</span>
+                      )}
                       {published
-                        ? `公開中・${badge?.kind === 'school_confirmed' ? '学校確認済み' : badge?.kind === 'official_site' ? '公式サイトをもとに掲載' : '最終確認'} ${formatYearMonth(badge?.date ?? null)}・${published.origin === 'school' ? '学校入力' : '運営入力'}`
+                        ? `公開中・${badge?.kind === 'school_confirmed' ? '学校確認済み' : badge?.kind === 'official_site' ? '公式サイトをもとに掲載' : '最終確認'} ${formatYearMonth(badge?.date ?? null)}・${published.origin === 'school' ? '学校入力' : published.origin === 'ai' ? 'AI取得' : '運営入力'}`
                         : '未公開（ページでは「準備中」）'}
                       {waiting && '・学校の提出あり（確認待ち）'}
                       {rejected && `・差し戻し中（${rejected.reject_reason}）`}
                     </p>
                   </div>
                   <div className="flex gap-2">
+                    {published && isUnverifiedAiRecord(published) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (await post({ type: 'review', id: published.id, action: 'verify' })) await load();
+                        }}
+                        className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        確認済みにする
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => (editing === campus.key ? setEditing(null) : startEdit(campus.key))}
@@ -274,8 +314,22 @@ export default function CampusCourseAdminEditor({ schoolId }: { schoolId: string
                   </div>
                 </div>
                 {published && editing !== campus.key && (
-                  <div className="mt-2">
+                  <div className="mt-2 space-y-2">
                     <CourseList courses={published.courses} />
+                    {(published.source_excerpt || published.internal_memo || published.source_urls.length > 0) && (
+                      <details className="text-xs" open={isUnverifiedAiRecord(published)}>
+                        <summary className="cursor-pointer text-gray-600">根拠・メモ（ページには出ません）</summary>
+                        <div className="mt-2 space-y-2 rounded-lg bg-gray-50 p-3">
+                          {published.source_urls.map((source) => (
+                            <a key={source.url} href={source.url} target="_blank" rel="noopener noreferrer" className="block break-all text-blue-600 hover:underline">
+                              {source.url}
+                            </a>
+                          ))}
+                          {published.source_excerpt && <p className="whitespace-pre-wrap text-gray-700">{published.source_excerpt}</p>}
+                          {published.internal_memo && <p className="whitespace-pre-wrap text-gray-500">{published.internal_memo}</p>}
+                        </div>
+                      </details>
+                    )}
                   </div>
                 )}
                 {editing === campus.key && draft && (

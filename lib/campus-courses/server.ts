@@ -12,8 +12,8 @@ import {
 } from './model';
 
 /** 公開側に出す列だけ（原文抜粋・内部メモ・AI校閲結果は含めない） */
-const PUBLIC_SELECT = 'campus_key, courses, public_note, verified_at, school_confirmed_at';
-const PORTAL_SELECT = `id, school_id, ${PUBLIC_SELECT}, origin, status, submitted_scope, source_urls, reject_reason, reviewed_at, created_at`;
+const PUBLIC_SELECT = 'campus_key, courses, public_note, verified_at, school_confirmed_at, created_at';
+const PORTAL_SELECT = `id, school_id, ${PUBLIC_SELECT}, origin, status, submitted_scope, source_urls, reject_reason, reviewed_at`;
 const ADMIN_SELECT = `${PORTAL_SELECT}, source_excerpt, internal_memo, ai_review`;
 
 function toPublic(row: Record<string, unknown>): PublicCampusCourses {
@@ -23,6 +23,7 @@ function toPublic(row: Record<string, unknown>): PublicCampusCourses {
     public_note: typeof row.public_note === 'string' ? row.public_note : null,
     verified_at: typeof row.verified_at === 'string' ? row.verified_at : null,
     school_confirmed_at: typeof row.school_confirmed_at === 'string' ? row.school_confirmed_at : null,
+    created_at: String(row.created_at),
   };
 }
 
@@ -39,7 +40,6 @@ function toRecord(row: Record<string, unknown>): CampusCourseRecord {
       : [],
     reject_reason: typeof row.reject_reason === 'string' ? row.reject_reason : null,
     reviewed_at: typeof row.reviewed_at === 'string' ? row.reviewed_at : null,
-    created_at: String(row.created_at),
   };
 }
 
