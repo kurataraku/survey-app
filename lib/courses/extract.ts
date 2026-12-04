@@ -53,7 +53,7 @@ export interface CourseExtractionResult {
   tokensUsed: { prompt: number; completion: number; total: number };
 }
 
-interface FetchedPage {
+export interface FetchedPage {
   url: string;
   text: string;
   isPdf: boolean;
@@ -67,7 +67,7 @@ function getOpenAIClient(): OpenAI {
   return new OpenAI({ apiKey });
 }
 
-async function fetchWithTimeout(url: string): Promise<Response> {
+export async function fetchWithTimeout(url: string): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -92,7 +92,7 @@ async function pdfToText(buffer: Buffer): Promise<string> {
   }
 }
 
-async function fetchPage(url: string): Promise<FetchedPage | null> {
+export async function fetchPage(url: string): Promise<FetchedPage | null> {
   try {
     const response = await fetchWithTimeout(url);
     if (!response.ok) return null;

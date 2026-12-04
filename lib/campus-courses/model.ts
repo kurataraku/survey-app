@@ -38,6 +38,8 @@ export interface PublicCampusCourses {
   public_note: string | null;
   verified_at: string | null;
   school_confirmed_at: string | null;
+  /** 作成日時。AIが取得して運営が未確認の行は、これを「公式サイトをもとに掲載」の日付に使う */
+  created_at: string;
 }
 
 /** 管理画面・学校ポータルで扱う原稿 */
@@ -50,7 +52,11 @@ export interface CampusCourseRecord extends PublicCampusCourses {
   source_urls: Array<{ url: string }>;
   reject_reason: string | null;
   reviewed_at: string | null;
-  created_at: string;
+}
+
+/** AIが取得して、運営も学校もまだ確認していない行か（管理画面でだけ区別する） */
+export function isUnverifiedAiRecord(record: Pick<CampusCourseRecord, 'origin' | 'verified_at' | 'school_confirmed_at'>): boolean {
+  return record.origin === 'ai' && !record.verified_at && !record.school_confirmed_at;
 }
 
 /** 管理画面専用の列も含む原稿 */
@@ -131,20 +137,31 @@ function monthsAgo(months: number, now: Date): number {
 /**
  * 公開バッジの判定。
  * ・学校が確認（提出→承認、または「相違なし」）してから12か月以内 → 学校確認済み
- * ・運営が公式サイトと照合してから12か月以内 → 公式サイトをもとに掲載
+ * ・公式サイトの内容をもとに掲載してから12か月以内 → 公式サイトをもとに掲載
+ *   （運営が照合した日。AIが取得して運営が未確認の行は、取得日＝作成日を使う。公開ページでは区別しない）
  * ・どちらも12か月超 → 最終確認（黄色・注意文あり）
  */
 export function resolveCampusCourseBadge(
-  record: Pick<PublicCampusCourses, 'verified_at' | 'school_confirmed_at'>,
+  record: Pick<PublicCampusCourses, 'verified_at' | 'school_confirmed_at'> & { created_at?: string | null },
   now: Date = new Date()
 ): CampusCourseBadge {
   const threshold = monthsAgo(CAMPUS_COURSE_FRESH_MONTHS, now);
   const school = record.school_confirmed_at ? Date.parse(record.school_confirmed_at) : NaN;
-  const verified = record.verified_at ? Date.parse(`${record.verified_at}T00:00:00+09:00`) : NaN;
+  const sourceDate = record.verified_at ?? record.created_at ?? null;
+  const verified = sourceDate
+    ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(sourceDate) ? `${sourceDate}T00:00:00+09:00` : sourceDate)
+    : NaN;
   if (!Number.isNaN(school) && school >= threshold) return { kind: 'school_confirmed', date: record.school_confirmed_at! };
-  if (!Number.isNaN(verified) && verified >= threshold) return { kind: 'official_site', date: record.verified_at! };
+  if (!Number.isNaN(verified) && verified >= threshold) return { kind: 'official_site', date: sourceDate! };
   const latest = Math.max(Number.isNaN(school) ? 0 : school, Number.isNaN(verified) ? 0 : verified);
   return { kind: 'stale', date: latest > 0 ? new Date(latest).toISOString() : null };
+}
+
+/** 再確認の起点日時（ミリ秒）。学校の確認・運営の照合・作成日の新しいほう */
+export function campusCourseLastCheckedAt(record: { verified_at: string | null; school_confirmed_at: string | null; created_at: string }): number {
+  const school = record.school_confirmed_at ? Date.parse(record.school_confirmed_at) : 0;
+  const verified = record.verified_at ? Date.parse(`${record.verified_at}T00:00:00+09:00`) : 0;
+  return Math.max(school || 0, verified || Date.parse(record.created_at) || 0);
 }
 
 /** 「2026年11月」の形（日本時間） */

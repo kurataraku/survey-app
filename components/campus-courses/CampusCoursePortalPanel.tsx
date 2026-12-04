@@ -24,7 +24,7 @@ function badgeText(record: CampusCourseRecord) {
   const badge = resolveCampusCourseBadge(record);
   const month = formatYearMonth(badge.date);
   if (badge.kind === 'school_confirmed') return { text: `公開中・学校確認済み ${month}`, tone: 'bg-emerald-50 text-emerald-800' };
-  if (badge.kind === 'official_site') return { text: `公開中・公式サイトをもとに運営が掲載 ${month}（貴校の確認待ち）`, tone: 'bg-slate-100 text-slate-700' };
+  if (badge.kind === 'official_site') return { text: `公開中・公式サイトをもとに掲載 ${month}（貴校の確認待ち）`, tone: 'bg-slate-100 text-slate-700' };
   return { text: `公開中・最終確認 ${month}（確認から1年を過ぎています）`, tone: 'bg-amber-50 text-amber-800' };
 }
 

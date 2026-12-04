@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { CAMPUS_COURSE_REVERIFY_MONTHS } from '@/lib/campus-courses/model';
+import { CAMPUS_COURSE_REVERIFY_MONTHS, campusCourseLastCheckedAt } from '@/lib/campus-courses/model';
 import { sendQueuedSchoolNotifications } from '@/lib/partnerships/notifications';
 import { requireCronSecret } from '@/lib/seo-loop/config';
 import { createAdminSupabaseClient } from '@/lib/supabase/server';
@@ -29,17 +29,14 @@ export async function POST(request: NextRequest) {
 
   const { data: rows, error } = await db
     .from('school_campus_courses')
-    .select('id, school_id, verified_at, school_confirmed_at')
+    .select('id, school_id, verified_at, school_confirmed_at, created_at')
     .eq('status', 'published')
     .in('school_id', schoolIds)
     .limit(2000);
   if (error) return NextResponse.json({ error: error.message }, { status: 503 });
 
-  const due = (rows ?? []).filter((row) => {
-    const confirmed = row.school_confirmed_at ? Date.parse(row.school_confirmed_at) : 0;
-    const verified = row.verified_at ? Date.parse(`${row.verified_at}T00:00:00+09:00`) : 0;
-    return Math.max(confirmed, verified) < threshold.getTime();
-  });
+  // 確認日が無い行（AIが取得して未確認のもの）は作成日を起点にする（取得直後に「1年経過」のメールを出さない）
+  const due = (rows ?? []).filter((row) => campusCourseLastCheckedAt(row) < threshold.getTime());
 
   let queued = 0;
   let sent = 0;
