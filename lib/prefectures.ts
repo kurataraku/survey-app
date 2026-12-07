@@ -115,6 +115,26 @@ export function getPrefecturePath(prefecture: string): string {
   return `/schools/prefecture/${getPrefectureSlug(prefecture)}`;
 }
 
+const prefectureOrder = new Map(prefectures.map((name, index) => [name, index]));
+
+/**
+ * 都道府県マスタの北から南（北海道→沖縄県）で並べる。
+ * マスタに無い名前は末尾に、渡された順のまま残す。元の配列は変えない。
+ */
+export function sortPrefecturesNorthToSouth(names: readonly string[]): string[] {
+  return names
+    .map((name, index) => ({ name, index }))
+    .sort((a, b) => {
+      const orderA = prefectureOrder.get(a.name);
+      const orderB = prefectureOrder.get(b.name);
+      if (orderA !== undefined && orderB !== undefined) return orderA - orderB;
+      if (orderA !== undefined) return -1;
+      if (orderB !== undefined) return 1;
+      return a.index - b.index;
+    })
+    .map((item) => item.name);
+}
+
 export function resolvePrefectureParam(param: string): {
   prefecture: string | null;
   isLegacyParam: boolean;
