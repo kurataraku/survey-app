@@ -10,6 +10,7 @@ import { CheckCircle2, XCircle, Bus } from 'lucide-react';
 import { formatCampusNearestStations, getCampusNearestStations } from '@/lib/schools/campusLocations';
 import { CAMPUS_COURSES_OPEN_EVENT } from '@/lib/campus-courses/view';
 import InstitutionTypeBadge from '@/components/InstitutionTypeBadge';
+import { sortPrefecturesNorthToSouth } from '@/lib/prefectures';
 import type { SchoolCampusLocation, SchoolInstitutionType } from '@/lib/types/schools';
 
 function ratingVsGlobalLabel(
@@ -156,7 +157,7 @@ export default function SchoolSummary({
       }
     });
   }
-  const displayPrefectures = Array.from(allPrefecturesSet);
+  const displayPrefectures = sortPrefecturesNorthToSouth(Array.from(allPrefecturesSet));
   const visibleCampusLocations = campusLocations ?? [];
   const courseKeySet = new Set(campusCourseKeys);
 
