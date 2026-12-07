@@ -1,5 +1,6 @@
 // 学校詳細ページ「キャンパス別の開講コース」の表示データを組み立てる（サーバー・クライアント共通の純粋関数）
 
+import { getPrefectureSlug } from '@/lib/prefectures';
 import { isCampusCourseTarget } from '@/lib/schools/campusLocations';
 import type { SchoolCampusLocation } from '@/lib/types/schools';
 import type { PublicCampusCourses } from './model';
@@ -60,3 +61,11 @@ export function buildCampusCourseView(
 
 /** 所在地チップから「このキャンパスを開いて」と伝えるイベント名 */
 export const CAMPUS_COURSES_OPEN_EVENT = 'campus-courses:open';
+
+/** 上部の都道府県チップから「この県の見出しへ」と伝えるイベント名。detail は都道府県名 */
+export const CAMPUS_COURSES_OPEN_AREA_EVENT = 'campus-courses:open-area';
+
+/** 都道府県グループのアンカー。#campus-<key> と重ならないよう campus-area- を付ける */
+export function campusAreaAnchorId(prefecture: string): string {
+  return `campus-area-${getPrefectureSlug(prefecture)}`;
+}

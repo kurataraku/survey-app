@@ -259,6 +259,7 @@ export default function SchoolDetailClient({
         institutionType={school.institution_type}
         campusLocations={school.campus_locations}
         campusCourseKeys={campusCourseView.visible ? campusCourseView.keysWithData : []}
+        campusCoursePrefectures={campusCourseView.visible ? campusCourseView.prefectures : []}
         slug={encodedSlug}
         overallAvg={school.overall_avg}
         reviewCount={school.review_count}

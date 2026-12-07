@@ -13,10 +13,13 @@ import {
   type CampusCourseBadge,
 } from '@/lib/campus-courses/model';
 import {
+  CAMPUS_COURSES_OPEN_AREA_EVENT,
   CAMPUS_COURSES_OPEN_EVENT,
+  campusAreaAnchorId,
   type CampusCourseView,
   type CampusCourseViewItem,
 } from '@/lib/campus-courses/view';
+import { getPrefectureBySlug } from '@/lib/prefectures';
 
 /*
  * 学校詳細ページ「キャンパス別の開講コース」。
@@ -156,22 +159,61 @@ export default function CampusCoursesSection({ view, schoolName, officialUrl }: 
     requestAnimationFrame(() => document.getElementById(`campus-${key}`)?.scrollIntoView({ block: 'start' }));
   }, [view.items, setOpen]);
 
+  const [areaScrollId, setAreaScrollId] = useState<string | null>(null);
+
+  const openArea = useCallback((prefecture: string) => {
+    if (!view.groups.some((group) => group.prefecture === prefecture)) return;
+    setArea(null);
+    setCourse(null);
+    setExpanded(true);
+    setAreaScrollId(campusAreaAnchorId(prefecture));
+  }, [view.groups]);
+
   useEffect(() => {
-    // 所在地チップ・#campus-<key> のリンクから来たら、絞り込みと折りたたみを解除してそのキャンパスを開く
+    if (!areaScrollId) return;
+    const id = areaScrollId;
+    let frame = 0;
+    let attempts = 0;
+    const tick = () => {
+      const node = document.getElementById(id);
+      if (node && !node.hidden) {
+        node.scrollIntoView({ block: 'start' });
+        setAreaScrollId(null);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 4) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [areaScrollId, expanded, area, course]);
+
+  useEffect(() => {
+    // 所在地チップ・#campus-<key> のリンクから来たら、絞り込みと折りたたみを解除してそのキャンパスを開く。
+    // #campus-area-<slug> は県見出しへ。先に判定しないと #campus-<key> の正規表現に吸われる。
     const fromHash = () => {
+      const areaMatch = /^#campus-area-([a-z0-9-]+)$/.exec(window.location.hash);
+      if (areaMatch) {
+        const prefecture = getPrefectureBySlug(areaMatch[1]);
+        if (prefecture) openArea(prefecture);
+        return;
+      }
       const match = /^#campus-([a-z0-9-]+)$/.exec(window.location.hash);
       if (match) openCampus(match[1]);
     };
     const fromChip = (event: Event) => openCampus(String((event as CustomEvent<string>).detail ?? ''));
+    const fromAreaChip = (event: Event) => openArea(String((event as CustomEvent<string>).detail ?? ''));
     const initial = requestAnimationFrame(fromHash);
     window.addEventListener('hashchange', fromHash);
     window.addEventListener(CAMPUS_COURSES_OPEN_EVENT, fromChip);
+    window.addEventListener(CAMPUS_COURSES_OPEN_AREA_EVENT, fromAreaChip);
     return () => {
       cancelAnimationFrame(initial);
       window.removeEventListener('hashchange', fromHash);
       window.removeEventListener(CAMPUS_COURSES_OPEN_EVENT, fromChip);
+      window.removeEventListener(CAMPUS_COURSES_OPEN_AREA_EVENT, fromAreaChip);
     };
-  }, [openCampus]);
+  }, [openCampus, openArea]);
 
   const matches = (item: CampusCourseViewItem) =>
     (!area || item.location.prefecture === area) &&
@@ -313,7 +355,12 @@ export default function CampusCoursesSection({ view, schoolName, officialUrl }: 
         {view.groups.map((group) => {
           const groupHidden = group.items.every((item) => !isShown(item));
           return (
-            <div key={group.prefecture} hidden={groupHidden}>
+            <div
+              key={group.prefecture}
+              id={campusAreaAnchorId(group.prefecture)}
+              hidden={groupHidden}
+              className="scroll-mt-28"
+            >
               <h3 className="mb-2 text-base font-bold text-gray-900">{group.prefecture}</h3>
               {/* 区切り線は「見えている行どうしの間」だけに引く（hidden の行があっても線が二重にならない） */}
               <div className="overflow-hidden rounded-xl border border-gray-200 [&>:not([hidden])~:not([hidden])]:border-t">

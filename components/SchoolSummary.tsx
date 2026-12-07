@@ -10,6 +10,7 @@ import { CheckCircle2, XCircle, Bus } from 'lucide-react';
 import { formatCampusNearestStations, getCampusNearestStations } from '@/lib/schools/campusLocations';
 import { CAMPUS_COURSES_OPEN_EVENT } from '@/lib/campus-courses/view';
 import InstitutionTypeBadge from '@/components/InstitutionTypeBadge';
+import { CAMPUS_COURSES_OPEN_AREA_EVENT, campusAreaAnchorId } from '@/lib/campus-courses/view';
 import { sortPrefecturesNorthToSouth } from '@/lib/prefectures';
 import type { SchoolCampusLocation, SchoolInstitutionType } from '@/lib/types/schools';
 
@@ -93,6 +94,8 @@ interface SchoolSummaryProps {
   campusLocations?: SchoolCampusLocation[] | null;
   /** キャンパス別コースがあるキャンパスのキー（所在地チップをそのキャンパスへのリンクにする） */
   campusCourseKeys?: string[];
+  /** キャンパス別コース一覧に見出しがある都道府県。この県のチップだけ一覧へ移動する */
+  campusCoursePrefectures?: string[];
   slug: string;
   overallAvg: number | null;
   reviewCount: number;
@@ -126,6 +129,7 @@ export default function SchoolSummary({
   institutionType,
   campusLocations,
   campusCourseKeys = [],
+  campusCoursePrefectures = [],
   slug,
   overallAvg,
   reviewCount,
@@ -158,6 +162,7 @@ export default function SchoolSummary({
     });
   }
   const displayPrefectures = sortPrefecturesNorthToSouth(Array.from(allPrefecturesSet));
+  const campusCoursePrefectureSet = new Set(campusCoursePrefectures);
   const visibleCampusLocations = campusLocations ?? [];
   const courseKeySet = new Set(campusCourseKeys);
 
@@ -192,11 +197,28 @@ export default function SchoolSummary({
         ) : null}
         <div className="flex flex-wrap items-center gap-2 mt-3">
           {institutionType && <InstitutionTypeBadge type={institutionType} size="md" />}
-          {displayPrefectures.map((pref, index) => (
-            <Badge key={index} variant="primary" size="md">
-              {pref}
-            </Badge>
-          ))}
+          {displayPrefectures.map((pref) => {
+            if (!campusCoursePrefectureSet.has(pref)) {
+              return (
+                <Badge key={pref} variant="primary" size="md">
+                  {pref}
+                </Badge>
+              );
+            }
+            return (
+              <a
+                key={pref}
+                href={`#${campusAreaAnchorId(pref)}`}
+                onClick={() => window.dispatchEvent(new CustomEvent(CAMPUS_COURSES_OPEN_AREA_EVENT, { detail: pref }))}
+                className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-1 text-sm font-medium text-blue-800 hover:bg-blue-200"
+                title={`${pref}のキャンパス一覧へ`}
+              >
+                {pref}
+                <span className="text-blue-500" aria-hidden>↓</span>
+                <span className="sr-only">のキャンパス一覧へ</span>
+              </a>
+            );
+          })}
         </div>
         {institutionType === 'support' && (
           <p className="mt-2 text-xs leading-relaxed text-emerald-900">
