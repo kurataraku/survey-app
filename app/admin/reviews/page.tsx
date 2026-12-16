@@ -86,6 +86,7 @@ interface PendingReview {
   answers: Answers;
   email: string;
   entry_source?: string;
+  affiliate_source?: string | null;
   contest_entries?: ContestEntry[] | ContestEntry | null;
   is_duplicate_email: boolean;
   moderation_status: string;
@@ -94,6 +95,57 @@ interface PendingReview {
   referral_code_id?: string | null;
   referral_codes?: { code: string; referrer_email: string } | null;
   review_moderation_results: ModerationResult[];
+}
+
+/** アフィタウン突合用の簡易一覧行 */
+interface AffiliateReviewRow {
+  id: string;
+  school_name: string;
+  email: string | null;
+  moderation_status: string;
+  rejection_reason?: string | null;
+  affiliate_source?: string | null;
+  created_at: string;
+  entry_source?: string | null;
+}
+
+const MODERATION_STATUS_LABELS: Record<string, { label: string; className: string }> = {
+  pending: { label: '審査待ち', className: 'bg-amber-50 text-amber-700 border-amber-200' },
+  approved: { label: '承認済み', className: 'bg-green-50 text-green-700 border-green-200' },
+  rejected: { label: '却下', className: 'bg-red-50 text-red-700 border-red-200' },
+};
+
+function ReviewIdBadge({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      alert(`コピーに失敗しました。口コミID: ${id}`);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      title="クリックでコピー（アフィタウン uid 突合用）"
+      className="inline-flex items-center gap-1.5 max-w-full text-left text-[11px] font-mono text-gray-600 bg-gray-50 border border-gray-200 px-1.5 py-0.5 rounded hover:bg-gray-100"
+    >
+      <span className="text-gray-400 font-sans shrink-0">ID</span>
+      <span className="truncate">{id}</span>
+      <span className="text-blue-600 font-sans shrink-0">{copied ? 'コピー済' : 'コピー'}</span>
+    </button>
+  );
+}
+
+function AffiTownBadge() {
+  return (
+    <span className="text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded">
+      アフィタウン経由
+    </span>
+  );
 }
 
 type GrantType = 'review' | 'referee' | 'referrer';
@@ -412,7 +464,7 @@ function AnswerDetail({ review }: { review: PendingReview }) {
 }
 
 export default function ReviewModerationPage() {
-  const [tab, setTab] = useState<'pending' | 'rejected' | 'quocard'>('pending');
+  const [tab, setTab] = useState<'pending' | 'rejected' | 'affitown' | 'quocard'>('pending');
 
   const [reviews, setReviews] = useState<PendingReview[]>([]);
   const [total, setTotal] = useState(0);
@@ -427,6 +479,12 @@ export default function ReviewModerationPage() {
   const [processing, setProcessing] = useState<string | null>(null);
   const [moderating, setModerating] = useState<string | null>(null);
   const [batchModerating, setBatchModerating] = useState(false);
+
+  const [affiliateReviews, setAffiliateReviews] = useState<AffiliateReviewRow[]>([]);
+  const [affiliateTotal, setAffiliateTotal] = useState(0);
+  const [loadingAffiliate, setLoadingAffiliate] = useState(false);
+  const [affiliateLookup, setAffiliateLookup] = useState(false);
+  const [affiliateIdQuery, setAffiliateIdQuery] = useState('');
 
   const [grants, setGrants] = useState<PendingGrant[]>([]);
   const [loadingGrants, setLoadingGrants] = useState(true);
@@ -452,6 +510,19 @@ export default function ReviewModerationPage() {
     setLoadingRejectedReviews(false);
   }, []);
 
+  const loadAffiliateReviews = useCallback(async (id?: string) => {
+    setLoadingAffiliate(true);
+    const q = id?.trim()
+      ? `?id=${encodeURIComponent(id.trim())}`
+      : '';
+    const res = await fetch(apiPath(`/api/admin/reviews/affiliate${q}`));
+    const json = await res.json();
+    setAffiliateReviews(json.reviews ?? []);
+    setAffiliateTotal(json.total ?? 0);
+    setAffiliateLookup(Boolean(json.lookup));
+    setLoadingAffiliate(false);
+  }, []);
+
   const loadGrants = useCallback(async (showLoading = true) => {
     if (showLoading) setLoadingGrants(true);
     const res = await fetch(apiPath('/api/admin/reviews/pending-grants'));
@@ -468,6 +539,7 @@ export default function ReviewModerationPage() {
   useEffect(() => { loadGrants(false); }, [loadGrants]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (tab === 'quocard') loadGrants(false); }, [tab, loadGrants]);
+  // タブ切替時の初回読み込みは各タブの onClick で行う（検索クエリ入力中の再フェッチを避ける）
 
   const approve = async (id: string, url: string) => {
     const duplicate = findDuplicateGiftUrl(null, url);
@@ -604,7 +676,15 @@ export default function ReviewModerationPage() {
               </button>
             )}
             <button
-              onClick={() => { loadReviews(); if (tab === 'rejected') loadRejectedReviews(); if (tab === 'quocard') loadGrants(); }}
+              onClick={() => {
+                loadReviews();
+                if (tab === 'rejected') loadRejectedReviews();
+                if (tab === 'affitown') {
+                  if (affiliateIdQuery.trim()) loadAffiliateReviews(affiliateIdQuery);
+                  else loadAffiliateReviews();
+                }
+                if (tab === 'quocard') loadGrants();
+              }}
               className="text-sm text-blue-600 hover:underline"
             >
               更新
@@ -613,7 +693,7 @@ export default function ReviewModerationPage() {
         </div>
 
         {/* タブ */}
-        <div className="flex gap-1 mb-6 border-b border-gray-200">
+        <div className="flex gap-1 mb-6 border-b border-gray-200 flex-wrap">
           <button
             onClick={() => setTab('pending')}
             className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
@@ -634,6 +714,17 @@ export default function ReviewModerationPage() {
             却下済み
             {rejectedTotal > 0 && (
               <span className="ml-1.5 text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">{rejectedTotal}</span>
+            )}
+          </button>
+          <button
+            onClick={() => { setTab('affitown'); setAffiliateIdQuery(''); loadAffiliateReviews(); }}
+            className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+              tab === 'affitown' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            アフィタウン経由
+            {!affiliateLookup && affiliateTotal > 0 && (
+              <span className="ml-1.5 text-xs bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full">{affiliateTotal}</span>
             )}
           </button>
           <button
@@ -671,6 +762,8 @@ export default function ReviewModerationPage() {
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-gray-900">{review.school_name}</span>
                           <span className="text-xs text-gray-500">{review.respondent_role} / {review.status}</span>
+                          <ReviewIdBadge id={review.id} />
+                          {review.affiliate_source === 'affitown' && <AffiTownBadge />}
                           {review.entry_source === 'my_story_award' && (
                             <span className="text-xs bg-sky-50 text-sky-700 border border-sky-200 px-1.5 py-0.5 rounded">
                               MY STORY AWARD（入学年条件なし）
@@ -850,6 +943,118 @@ export default function ReviewModerationPage() {
           </>
         )}
 
+        {/* アフィタウン経由タブ（全審査ステータス） */}
+        {tab === 'affitown' && (
+          <>
+            <div className="mb-4 space-y-3">
+              <p className="text-sm text-gray-500">
+                入稿URL（?from=affitown）経由の口コミ一覧です。アフィタウン管理画面の成果 uid と口コミIDを突合し、承認/否認してください。
+              </p>
+              <form
+                className="flex flex-wrap gap-2 items-center"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const q = affiliateIdQuery.trim();
+                  if (q) loadAffiliateReviews(q);
+                  else loadAffiliateReviews();
+                }}
+              >
+                <label className="text-xs text-gray-600 shrink-0" htmlFor="affitown-id-search">
+                  口コミID検索
+                </label>
+                <input
+                  id="affitown-id-search"
+                  type="text"
+                  value={affiliateIdQuery}
+                  onChange={(e) => setAffiliateIdQuery(e.target.value)}
+                  placeholder="アフィタウンの uid を貼り付け"
+                  className="flex-1 min-w-[240px] text-sm border border-gray-300 rounded px-3 py-1.5 font-mono"
+                />
+                <button
+                  type="submit"
+                  className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded hover:bg-emerald-700"
+                >
+                  検索
+                </button>
+                {affiliateLookup && (
+                  <button
+                    type="button"
+                    onClick={() => { setAffiliateIdQuery(''); loadAffiliateReviews(); }}
+                    className="text-sm text-gray-600 hover:underline"
+                  >
+                    経由一覧に戻る
+                  </button>
+                )}
+              </form>
+              <p className="text-sm text-gray-500">
+                {affiliateLookup
+                  ? `検索結果 ${affiliateTotal} 件`
+                  : `アフィタウン経由 ${affiliateTotal} 件（投稿日時の新しい順）`}
+              </p>
+            </div>
+            {loadingAffiliate ? (
+              <p className="text-gray-500 text-center py-12">読み込み中...</p>
+            ) : affiliateReviews.length === 0 ? (
+              <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
+                <p className="text-gray-500">
+                  {affiliateLookup ? '該当する口コミが見つかりません' : 'アフィタウン経由の口コミはまだありません'}
+                </p>
+              </div>
+            ) : (
+              <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-left text-xs text-gray-500">
+                    <tr>
+                      <th className="px-4 py-2 font-medium">投稿日時</th>
+                      <th className="px-4 py-2 font-medium">学校</th>
+                      <th className="px-4 py-2 font-medium">ステータス</th>
+                      <th className="px-4 py-2 font-medium">口コミID</th>
+                      <th className="px-4 py-2 font-medium">経由</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {affiliateReviews.map((row) => {
+                      const status = MODERATION_STATUS_LABELS[row.moderation_status] ?? {
+                        label: row.moderation_status,
+                        className: 'bg-gray-50 text-gray-600 border-gray-200',
+                      };
+                      return (
+                        <tr key={row.id} className="align-top">
+                          <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
+                            {new Date(row.created_at).toLocaleString('ja-JP')}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-gray-900">{row.school_name}</div>
+                            {row.email && <div className="text-xs text-gray-400 mt-0.5">{row.email}</div>}
+                            {row.moderation_status === 'rejected' && row.rejection_reason && (
+                              <div className="text-xs text-red-600 mt-1 line-clamp-2">{row.rejection_reason}</div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`text-xs border px-1.5 py-0.5 rounded ${status.className}`}>
+                              {status.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <ReviewIdBadge id={row.id} />
+                          </td>
+                          <td className="px-4 py-3">
+                            {row.affiliate_source === 'affitown' ? (
+                              <AffiTownBadge />
+                            ) : (
+                              <span className="text-xs text-gray-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+
         {/* 却下済みタブ */}
         {tab === 'rejected' && (
           <>
@@ -871,6 +1076,8 @@ export default function ReviewModerationPage() {
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-gray-900">{review.school_name}</span>
                           <span className="text-xs text-gray-500">{review.respondent_role} / {review.status}</span>
+                          <ReviewIdBadge id={review.id} />
+                          {review.affiliate_source === 'affitown' && <AffiTownBadge />}
                           <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded font-medium">却下済み</span>
                           {review.entry_source === 'my_story_award' && (
                             <span className="text-xs bg-sky-50 text-sky-700 border border-sky-200 px-1.5 py-0.5 rounded">
