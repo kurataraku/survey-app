@@ -18,6 +18,15 @@ import {
   REFERRAL_STORAGE_TTL_MS,
   type ReferralShareInfo,
 } from '@/lib/referral/shared';
+import {
+  AFFITOWN_QUERY_PARAM,
+  AFFITOWN_SOURCE_VALUE,
+  AFFITOWN_STORAGE_KEY,
+  AFFITOWN_STORAGE_TTL_MS,
+  isAffiTownSource,
+} from '@/lib/affitown/shared';
+import AffiTownLpTag from '@/components/affitown/AffiTownLpTag';
+import AffiTownConversionTag from '@/components/affitown/AffiTownConversionTag';
 
 /** URLの ?ref= を優先し、なければ30日以内に保存した紹介コードを使う */
 function readIncomingReferralCode(): string | null {
@@ -45,16 +54,45 @@ function readIncomingReferralCode(): string | null {
   }
 }
 
+/** URLの ?from=affitown を優先し、なければ30日以内に保存した経由フラグを使う */
+function readIncomingAffiliateSource(): string | null {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get(AFFITOWN_QUERY_PARAM);
+    if (isAffiTownSource(fromUrl)) {
+      localStorage.setItem(
+        AFFITOWN_STORAGE_KEY,
+        JSON.stringify({ source: fromUrl, savedAt: Date.now() })
+      );
+      return fromUrl;
+    }
+    const stored = localStorage.getItem(AFFITOWN_STORAGE_KEY);
+    if (!stored) return null;
+    const parsed = JSON.parse(stored) as { source?: string; savedAt?: number };
+    if (!parsed.savedAt || Date.now() - parsed.savedAt > AFFITOWN_STORAGE_TTL_MS) {
+      localStorage.removeItem(AFFITOWN_STORAGE_KEY);
+      return null;
+    }
+    return isAffiTownSource(parsed.source) ? parsed.source : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function SurveyPage() {
   const [currentStep, setCurrentStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [incomingReferralCode, setIncomingReferralCode] = useState<string | null>(null);
+  const [affiliateSource, setAffiliateSource] = useState<string | null>(null);
+  const [submittedId, setSubmittedId] = useState<string | null>(null);
   const [referral, setReferral] = useState<ReferralShareInfo | null>(null);
   const submittedMessageRef = useRef<HTMLDivElement>(null);
 
   // localStorage はクライアントでしか読めないためマウント後に反映する
-  useEffect(() => { setIncomingReferralCode(readIncomingReferralCode()); }, []);
+  useEffect(() => {
+    setIncomingReferralCode(readIncomingReferralCode());
+    setAffiliateSource(readIncomingAffiliateSource());
+  }, []);
 
   const {
     control,
@@ -211,7 +249,11 @@ export default function SurveyPage() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ ...data, referral_code: incomingReferralCode ?? undefined }),
+        body: JSON.stringify({
+          ...data,
+          referral_code: incomingReferralCode ?? undefined,
+          affiliate_source: affiliateSource === AFFITOWN_SOURCE_VALUE ? affiliateSource : undefined,
+        }),
       });
 
       const contentType = response.headers.get('content-type');
@@ -229,10 +271,12 @@ export default function SurveyPage() {
 
       try {
         localStorage.removeItem(REFERRAL_STORAGE_KEY);
+        localStorage.removeItem(AFFITOWN_STORAGE_KEY);
       } catch {
         // localStorage が使えない環境では無視
       }
       setReferral(responseData.referral ?? null);
+      setSubmittedId(typeof responseData.id === 'string' ? responseData.id : null);
       setIsSubmitted(true);
     } catch (error) {
       console.error('送信エラー:', error);
@@ -268,6 +312,8 @@ export default function SurveyPage() {
   if (isSubmitted) {
     return (
       <div className="min-h-screen bg-gray-50 py-12 px-4">
+        <AffiTownLpTag />
+        {submittedId && <AffiTownConversionTag uid={submittedId} />}
         <div id="submitted-message" ref={submittedMessageRef} className="max-w-2xl mx-auto bg-white rounded-lg shadow-sm p-8 text-center">
           <div className="mb-4">
             <svg
@@ -300,6 +346,7 @@ export default function SurveyPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      <AffiTownLpTag />
       <div className="py-12 px-4">
         <div className="max-w-3xl mx-auto bg-white rounded-lg shadow-lg border border-gray-200 p-8">
           <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">

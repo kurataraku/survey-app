@@ -32,6 +32,7 @@ export async function GET(request: NextRequest) {
       answers,
       email,
       entry_source,
+      affiliate_source,
       is_duplicate_email,
       moderation_status,
       rejection_reason,

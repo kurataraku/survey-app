@@ -67,6 +67,7 @@ export default function PrivacyPage() {
               <section className="space-y-4">
                 <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">5. Cookie等の利用</h2>
                 <p>当社は、利便性向上や利用状況の把握のためCookie等を使用する場合があります。利用者はブラウザ設定によりCookieを無効にできますが、機能が一部利用できないことがあります。</p>
+                <p>また、広告・アフィリエイト成果の測定のため、第三者（アフィリエイトサービス等）が提供する計測タグおよびCookieを利用する場合があります。これらの情報は成果計測・広告効果の把握に用いられます。</p>
               </section>
 
               <section className="space-y-4">

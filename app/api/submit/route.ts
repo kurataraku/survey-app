@@ -12,6 +12,7 @@ import {
   hashIp,
   normalizeEmail,
 } from '@/lib/referral/server';
+import { isAffiTownSource } from '@/lib/affitown/shared';
 
 export async function POST(request: NextRequest) {
   try {
@@ -224,6 +225,9 @@ export async function POST(request: NextRequest) {
       }
     }
     const ipHash = hashIp(getClientIp(request));
+    const affiliateSource = isAffiTownSource(body?.affiliate_source)
+      ? body.affiliate_source
+      : null;
 
     // ============================================================================
     // Supabaseに挿入（検索用カラムも含める）
@@ -256,6 +260,7 @@ export async function POST(request: NextRequest) {
       entry_source: contestEntry ? MY_STORY_AWARD_SOURCE : 'survey',
       referral_code_id: referralCodeId,
       ip_hash: ipHash,
+      affiliate_source: affiliateSource,
     }).select('id').single();
 
     if (error) {
@@ -330,7 +335,10 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    return NextResponse.json({ success: true, referral }, { status: 200 });
+    return NextResponse.json(
+      { success: true, id: savedResponse?.id ?? null, referral },
+      { status: 200 }
+    );
   } catch (error) {
     console.error('APIエラー:', error);
     return NextResponse.json(
