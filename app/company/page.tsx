@@ -9,11 +9,33 @@ import {
   EXECUTIVE,
 } from '@/lib/company-content';
 import { getSiteUrl } from '@/lib/env-check';
+import StructuredData from '@/components/StructuredData';
 
 const siteUrl = getSiteUrl().replace(/\/$/, '');
 const canonical = siteUrl + '/';
-const description = `${COMPANY.name}の公式サイト。${COMPANY.catchphrase}`;
-const title = `${COMPANY.name} | ${COMPANY.catchphrase}`;
+
+/**
+ * Google 検索のサイト名とファビコンは、ドメインのトップ（このページ）からしか決まらない。
+ * /tsushin-kuchikomi 側にサイト名を書いても使われないため、ドメイン全体の名前として
+ * 口コミメディア名をここで宣言し、タイトル・og:site_name も同じ名前に揃える。
+ * ファビコンも同じ理由で app/icon.png（口コミメディアのアイコン）を使う。
+ */
+const SITE_NAME = FEATURED_SERVICE.name;
+const description = `${SITE_NAME}を運営する${COMPANY.name}の公式サイト。${COMPANY.catchphrase}`;
+const title = `運営会社 ${COMPANY.name} | ${SITE_NAME}`;
+
+const siteNameSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: SITE_NAME,
+  url: canonical,
+  inLanguage: 'ja',
+  publisher: {
+    '@type': 'Organization',
+    name: COMPANY.name,
+    url: canonical,
+  },
+};
 
 export const metadata: Metadata = {
   title,
@@ -22,6 +44,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     locale: 'ja_JP',
+    siteName: SITE_NAME,
     url: canonical,
     title,
     description,
@@ -136,6 +159,7 @@ function SectionHeading({
 export default function CompanyTopPage() {
   return (
     <>
+      <StructuredData data={siteNameSchema} />
       {/* Hero */}
       <section
         className="relative overflow-hidden px-4 pb-20 pt-16 sm:px-6 sm:pb-28 sm:pt-24 lg:px-8 lg:pt-28"
