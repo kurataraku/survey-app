@@ -61,7 +61,10 @@ export const metadata: Metadata = {
 const orgId = `${appBaseUrl}/#organization`;
 const websiteId = `${appBaseUrl}/#website`;
 
-/** Google サイト名用: ブランド名を WebSite / Organization の name に、法人名は legalName のみ */
+/**
+ * サイト全体の WebSite / Organization。法人名は legalName のみ。
+ * 検索結果のサイト名はここではなく、ドメインのトップ（app/company/page.tsx）で決まる。
+ */
 const siteNameGraphSchema = {
   "@context": "https://schema.org",
   "@graph": [
