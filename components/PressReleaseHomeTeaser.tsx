@@ -13,8 +13,10 @@ const pressSans = Noto_Sans_JP({
 export default function PressReleaseHomeTeaser() {
   const release = ATTENDANCE_SATISFACTION_RELEASE;
 
+  // data-nosnippet: 検索結果の説明文にこの欄の文章が使われ、トップの description が表示されないのを防ぐ
   return (
     <section
+      data-nosnippet
       className={`press-doc mb-4 mt-4 ${pressSans.variable}`}
       aria-labelledby="home-press-release-heading"
     >
