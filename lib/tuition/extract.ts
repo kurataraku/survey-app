@@ -5,10 +5,12 @@
 // - 抽出された金額が本文に実在するかをコード側で照合する（ハルシネーション防止ガード）
 // - 結果は必ず draft として保存する（自動公開しない）。published には触れない
 // - Google検索結果ページはスクレイピングしない（公式URLとそのサイト内リンクのみ辿る)
+// - robots.txt を守る（転送先も含めて取得する前に判定する。lib/robots-txt.ts）
 
 import OpenAI from 'openai';
 import type { TuitionEstimateInput, TuitionSourceUrl } from '@/lib/types/tuition';
 import { sanitizeTuitionInput } from '@/lib/tuition/sanitize';
+import { createRobotsGuard, fetchRespectingRobots, type RobotsGuard } from '@/lib/robots-txt';
 
 const FETCH_TIMEOUT_MS = 20000;
 const MAX_PAGE_TEXT_CHARS = 12000;
@@ -67,18 +69,24 @@ function getOpenAIClient(): OpenAI {
   return new OpenAI({ apiKey });
 }
 
-async function fetchWithTimeout(url: string): Promise<Response> {
+/** redirect='follow' は robots.txt 自体の取得用。ページの取得は fetchRespectingSiteRobots 経由で 'manual' を使う */
+async function fetchWithTimeout(url: string, redirect: RequestRedirect = 'follow'): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     return await fetch(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/pdf,*/*' },
-      redirect: 'follow',
+      redirect,
       signal: controller.signal,
     });
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** robots.txt を確かめてから取得する（転送先も確かめる）。禁止・失敗なら例外 */
+function fetchRespectingSiteRobots(url: string, robots: RobotsGuard): Promise<Response> {
+  return fetchRespectingRobots(url, robots, (target) => fetchWithTimeout(target, 'manual'));
 }
 
 /** HTMLからスクリプト・スタイルを除去してテキスト化する */
@@ -112,9 +120,10 @@ async function pdfToText(buffer: Buffer): Promise<string> {
   }
 }
 
-async function fetchPage(url: string): Promise<FetchedPage | null> {
+/** ページを取得して本文にする。robots.txt で禁止（転送先を含む）・取得失敗なら null */
+async function fetchPage(url: string, robots: RobotsGuard): Promise<FetchedPage | null> {
   try {
-    const response = await fetchWithTimeout(url);
+    const response = await fetchRespectingSiteRobots(url, robots);
     if (!response.ok) return null;
     const contentType = response.headers.get('content-type') || '';
     const isPdf = contentType.includes('pdf') || /\.pdf(\?|#|$)/i.test(url);
@@ -363,16 +372,23 @@ export async function extractTuitionFromOfficialSite(
     tuitionPageUrl = null;
   }
 
+  // robots.txt で禁止されたページ（転送先を含む）は取得しない。サイトごとに1回だけ robots.txt を読む
+  const robots = createRobotsGuard((url) => fetchWithTimeout(url));
+
   if (tuitionPageUrl) {
     // 学費ページの直接指定（再実行用）
-    const page = await fetchPage(tuitionPageUrl);
+    const blocked = await robots.check(tuitionPageUrl);
+    if (blocked) throw new Error(`指定された学費ページを取得できません（${blocked}）`);
+    const page = await fetchPage(tuitionPageUrl, robots);
     if (!page) {
       throw new Error(`指定された学費ページを取得できませんでした: ${tuitionPageUrl}`);
     }
     pages.push(page);
   } else if (officialUrl) {
     // 公式トップ → 学費関連リンクを辿る
-    const topResponse = await fetchWithTimeout(officialUrl).catch(() => null);
+    const blocked = await robots.check(officialUrl);
+    if (blocked) throw new Error(`公式サイトを取得できません（${blocked}）`);
+    const topResponse = await fetchRespectingSiteRobots(officialUrl, robots).catch(() => null);
     if (!topResponse || !topResponse.ok) {
       throw new Error(`公式サイトを取得できませんでした: ${officialUrl}`);
     }
@@ -390,7 +406,12 @@ export async function extractTuitionFromOfficialSite(
       let totalChars = 0;
       for (const url of candidateUrls.slice(0, MAX_CANDIDATE_PAGES * 2)) {
         if (pages.length >= MAX_CANDIDATE_PAGES || totalChars >= MAX_TOTAL_TEXT_CHARS) break;
-        const page = await fetchPage(url);
+        const blockedPage = await robots.check(url);
+        if (blockedPage) {
+          warnings.push(blockedPage);
+          continue;
+        }
+        const page = await fetchPage(url, robots);
         if (!page) {
           warnings.push(`取得失敗: ${url}`);
           continue;

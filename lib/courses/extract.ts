@@ -4,11 +4,12 @@
 // - AIに名称を創作させない。公式ページ本文に明記されているコース名のみ転記する
 // - 抽出されたコース名が本文に実在するかをコード側で照合する（ハルシネーション防止ガード）
 // - 結果は必ず draft として保存する（自動公開しない）。published には触れない
-// - 公式URLとそのサイト内リンクのみ辿る
+// - 公式URLとそのサイト内リンクのみ辿る。robots.txt を守る（転送先も含めて取得する前に判定する。lib/robots-txt.ts）
 
 import OpenAI from 'openai';
 import type { CourseListingInput, CourseSourceUrl } from '@/lib/types/courses';
 import { sanitizeCourseListingInput } from '@/lib/courses/sanitize';
+import { createRobotsGuard, fetchRespectingRobots, type RobotsGuard } from '@/lib/robots-txt';
 import { htmlToText } from '@/lib/tuition/extract';
 
 const FETCH_TIMEOUT_MS = 20000;
@@ -67,18 +68,34 @@ function getOpenAIClient(): OpenAI {
   return new OpenAI({ apiKey });
 }
 
-export async function fetchWithTimeout(url: string): Promise<Response> {
+/** redirect='follow' は robots.txt 自体の取得用。ページの取得は fetchRespectingRobots 経由で 'manual' を使う */
+export async function fetchWithTimeout(url: string, redirect: RequestRedirect = 'follow'): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     return await fetch(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/pdf,*/*' },
-      redirect: 'follow',
+      redirect,
       signal: controller.signal,
     });
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 転送をたどらない取得（fetchRespectingRobots に渡す） */
+export function fetchWithoutRedirect(url: string): Promise<Response> {
+  return fetchWithTimeout(url, 'manual');
+}
+
+/** 1回の抽出で使う robots.txt の判定（サイトごとに1回だけ robots.txt を読む） */
+export function createSiteRobotsGuard(): RobotsGuard {
+  return createRobotsGuard((url) => fetchWithTimeout(url));
+}
+
+/** robots.txt を確かめてから取得する（転送先も確かめる）。禁止・失敗なら例外 */
+export function fetchRespectingSiteRobots(url: string, robots: RobotsGuard): Promise<Response> {
+  return fetchRespectingRobots(url, robots, fetchWithoutRedirect);
 }
 
 async function pdfToText(buffer: Buffer): Promise<string> {
@@ -92,9 +109,10 @@ async function pdfToText(buffer: Buffer): Promise<string> {
   }
 }
 
-export async function fetchPage(url: string): Promise<FetchedPage | null> {
+/** ページを取得して本文にする。robots.txt で禁止（転送先を含む）・取得失敗なら null */
+export async function fetchPage(url: string, robots: RobotsGuard): Promise<FetchedPage | null> {
   try {
-    const response = await fetchWithTimeout(url);
+    const response = await fetchRespectingSiteRobots(url, robots);
     if (!response.ok) return null;
     const contentType = response.headers.get('content-type') || '';
     const isPdf = contentType.includes('pdf') || /\.pdf(\?|#|$)/i.test(url);
@@ -248,14 +266,21 @@ export async function extractCoursesFromOfficialSite(
     coursePageUrl = null;
   }
 
+  // robots.txt で禁止されたページ（転送先を含む）は取得しない
+  const robots = createSiteRobotsGuard();
+
   if (coursePageUrl) {
-    const page = await fetchPage(coursePageUrl);
+    const blocked = await robots.check(coursePageUrl);
+    if (blocked) throw new Error(`指定されたコースページを取得できません（${blocked}）`);
+    const page = await fetchPage(coursePageUrl, robots);
     if (!page) {
       throw new Error(`指定されたコースページを取得できませんでした: ${coursePageUrl}`);
     }
     pages.push(page);
   } else if (officialUrl) {
-    const topResponse = await fetchWithTimeout(officialUrl).catch(() => null);
+    const blocked = await robots.check(officialUrl);
+    if (blocked) throw new Error(`公式サイトを取得できません（${blocked}）`);
+    const topResponse = await fetchRespectingSiteRobots(officialUrl, robots).catch(() => null);
     if (!topResponse || !topResponse.ok) {
       throw new Error(`公式サイトを取得できませんでした: ${officialUrl}`);
     }
@@ -272,7 +297,12 @@ export async function extractCoursesFromOfficialSite(
       let totalChars = 0;
       for (const url of candidateUrls.slice(0, MAX_CANDIDATE_PAGES * 2)) {
         if (pages.length >= MAX_CANDIDATE_PAGES || totalChars >= MAX_TOTAL_TEXT_CHARS) break;
-        const page = await fetchPage(url);
+        const blockedPage = await robots.check(url);
+        if (blockedPage) {
+          warnings.push(blockedPage);
+          continue;
+        }
+        const page = await fetchPage(url, robots);
         if (!page) {
           warnings.push(`取得失敗: ${url}`);
           continue;
