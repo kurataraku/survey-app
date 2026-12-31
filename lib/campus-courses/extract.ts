@@ -4,12 +4,20 @@
 // - AIに創作させない。公式ページの本文に書かれているコース名・根拠だけを使う
 // - 根拠（本文の原文抜粋）がそのページに実在し、そのキャンパスと結びつくものだけを残す（照合ガード）
 // - 根拠を示せなかったキャンパスは結果に含めない（公開ページでは「準備中」のまま）
-// - 公式URLと同じホストのページだけを取得する。robots.txt の Disallow は守る
+// - 公式URLと同じホストのページだけを取得する。robots.txt（Allow / Disallow・ワイルドカード）を守り、転送先も取得する前に判定する（lib/robots-txt.ts）
 // DBへの保存は呼び出し側（scripts/agent-campus-courses.ts）で行う。
 
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
-import { extractCoursesFromOfficialSite, fetchPage, fetchWithTimeout, findCourseLinks, type FetchedPage } from '@/lib/courses/extract';
+import {
+  createSiteRobotsGuard,
+  extractCoursesFromOfficialSite,
+  fetchPage,
+  fetchRespectingSiteRobots,
+  findCourseLinks,
+  type FetchedPage,
+} from '@/lib/courses/extract';
+import { RobotsBlockedError } from '@/lib/robots-txt';
 import { htmlToText } from '@/lib/tuition/extract';
 import type { CampusLocationType } from '@/lib/types/schools';
 import { campusCourseItemSchema, type CampusCourseItem } from './model';
@@ -116,37 +124,6 @@ export function campusStems(city: string): string[] {
 
 export function prefectureStem(prefecture: string): string {
   return prefecture === '北海道' ? '北海道' : prefecture.replace(/(都|府|県)$/, '');
-}
-
-// --- robots.txt ---
-
-async function loadDisallowRules(origin: string): Promise<string[]> {
-  try {
-    const response = await fetchWithTimeout(`${origin}/robots.txt`);
-    if (!response.ok) return [];
-    const lines = (await response.text()).split(/\r?\n/);
-    const rules: string[] = [];
-    let applies = false;
-    for (const raw of lines) {
-      const line = raw.replace(/#.*/, '').trim();
-      const [field, ...rest] = line.split(':');
-      const value = rest.join(':').trim();
-      if (/^user-agent$/i.test(field)) applies = value === '*';
-      else if (applies && /^disallow$/i.test(field) && value) rules.push(value);
-    }
-    return rules;
-  } catch {
-    return [];
-  }
-}
-
-function isAllowed(url: string, rules: string[]): boolean {
-  try {
-    const path = new URL(url).pathname;
-    return !rules.some((rule) => path.startsWith(rule.replace(/\*.*$/, '')));
-  } catch {
-    return false;
-  }
 }
 
 // --- リンク抽出 ---
@@ -355,16 +332,31 @@ export async function collectCampusSitePages(options: {
   const delayMs = options.delayMs ?? 500;
   const warnings: string[] = [];
 
-  // 1. トップページ
-  const topResponse = await fetchWithTimeout(officialUrl).catch(() => null);
+  const failed = (): CollectedCampusSite => ({ ok: false, pages: new Map(), campusPages: new Map(), coursePageUrls: [], prefectureCounts: new Map(), warnings, fetchOnce: async () => null });
+  // robots.txt で禁止されたページ（転送先を含む）は取得しない。取得を拒否された・読めなかったサイトは何も取らない
+  const robots = createSiteRobotsGuard();
+
+  // 1. トップページ（取得する前に robots.txt を確かめる。転送先も1つずつ確かめる）
+  const blocked = await robots.check(officialUrl);
+  if (blocked) {
+    warnings.push(blocked);
+    return failed();
+  }
+  let topResponse: Response | null = null;
+  try {
+    topResponse = await fetchRespectingSiteRobots(officialUrl, robots);
+  } catch (error) {
+    if (error instanceof RobotsBlockedError) {
+      warnings.push(error.message);
+      return failed();
+    }
+  }
   if (!topResponse?.ok) {
     warnings.push(`公式サイトを取得できませんでした: ${officialUrl}`);
-    return { ok: false, pages: new Map(), campusPages: new Map(), coursePageUrls: [], prefectureCounts: new Map(), warnings, fetchOnce: async () => null };
+    return failed();
   }
   const topUrl = topResponse.url || officialUrl;
   const topHtml = await topResponse.text();
-  const origin = new URL(topUrl).origin;
-  const disallow = await loadDisallowRules(origin);
   const pageBudget = Math.min(10 + campuses.length, 150);
   const pages = new Map<string, FetchedPage>();
   const htmlByUrl = new Map<string, string>([[topUrl, topHtml]]);
@@ -373,12 +365,12 @@ export async function collectCampusSitePages(options: {
 
   const fetchOnce = async (url: string, keepHtml = false): Promise<FetchedPage | null> => {
     if (pages.has(url)) return pages.get(url)!;
-    if (pages.size >= pageBudget || !isAllowed(url, disallow)) return null;
+    if (pages.size >= pageBudget || (await robots.check(url))) return null;
     await sleep(delayMs);
     if (keepHtml) {
-      const response = await fetchWithTimeout(url).catch(() => null);
+      const response = await fetchRespectingSiteRobots(url, robots).catch(() => null);
       if (!response?.ok || !(response.headers.get('content-type') ?? '').includes('html')) {
-        const fallback = await fetchPage(url);
+        const fallback = await fetchPage(url, robots);
         if (fallback) pages.set(url, fallback);
         return fallback;
       }
@@ -390,7 +382,7 @@ export async function collectCampusSitePages(options: {
       pages.set(url, page);
       return page;
     }
-    const page = await fetchPage(url);
+    const page = await fetchPage(url, robots);
     if (page) pages.set(url, page);
     return page;
   };
