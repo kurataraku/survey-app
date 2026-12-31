@@ -54,10 +54,12 @@ export default async function Home() {
         totalSchoolCount={data.totalSchoolCount}
         totalReviewCount={data.totalReviewCount}
       />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-0">
+      {/* data-nosnippet: 口コミの抜粋や学校紹介など個別の文章が、検索結果でトップページ全体の説明文として
+          使われるのを防ぎ、description（またはヒーローの文章）が選ばれるようにする */}
+      <div data-nosnippet className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-0">
         <HomeCampaignBanner />
       </div>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div data-nosnippet className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <ConsultationAiTopBanner />
         <section className="mb-10" aria-labelledby="home-shortcuts-heading">
           <div className="mb-4">
